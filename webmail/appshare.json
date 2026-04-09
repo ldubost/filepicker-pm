@@ -1,51 +1,19 @@
 {
-  "appId": "webmail",
+  "id": "webmail",
   "name": "Webmail",
-  "protocol": "AppShare/1.0",
-  "appPath": "http://localhost:7002/",
-  "shareEntry": "share.html",
-  "roles": [
-    "receiver",
-    "requester"
-  ],
-  "messages": {
-    "send": [
-      "ready",
-      "ack",
-      "file-request"
-    ],
-    "receive": [
-      "shared-message",
-      "file-response",
-      "file-not-found"
-    ]
-  },
-  "shareFormats": [
-    "Link",
-    "Original File",
-    "File as PDF"
-  ],
-  "acceptFormats": [
-    "Link",
-    "Original File",
-    "File as PDF"
-  ],
-  "actions": {
-    "link": [
-      "Compose with URL"
-    ],
-    "original": [
-      "Attach original file"
-    ],
-    "pdf": [
-      "Attach PDF rendition"
-    ]
-  },
-  "sourceExportFormats": {
-    "link": [
-      "Link"
-    ],
-    "file": []
-  },
-  "url": "http://localhost:7002"
+  "url": "http://localhost:7002",
+  "version": "2.0.0",
+  "capabilities": [
+    {
+      "action": "SAVE",
+      "properties": {
+        "mimeTypes": [
+          "text/uri-list",
+          "application/octet-stream",
+          "application/pdf"
+        ]
+      },
+      "path": "share.html"
+    }
+  ]
 }

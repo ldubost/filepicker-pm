@@ -4,8 +4,12 @@
   }
   global.__appshareMenuFactoryLoaded = true;
 
+  function getId(app) {
+    return String((app && app.id) || '').trim();
+  }
+
   function iconFor(app) {
-    const words = String(app.name || app.appId || '?').split(/\s+/).filter(Boolean);
+    const words = String(app.name || getId(app) || '?').split(/\s+/).filter(Boolean);
     if (words.length >= 2) {
       return `${words[0][0]}${words[1][0]}`.toUpperCase();
     }
@@ -21,21 +25,13 @@
     return response.json();
   }
 
-  function resolveHref(app, currentAppId, currentOrigin) {
-    if (app.appId === currentAppId) {
+  function resolveHref(app, currentAppId) {
+    if (getId(app) === currentAppId) {
       return '/';
-    }
-
-    if (app.appPath) {
-      return app.appPath;
     }
 
     if (app.url) {
       return app.url;
-    }
-
-    if (app.shareEntry) {
-      return `${currentOrigin}/${app.shareEntry}`;
     }
 
     return '#';
@@ -43,15 +39,20 @@
 
   function renderMenu(currentApp, services, options) {
     const settings = options || {};
-    const currentOrigin = settings.currentOrigin || global.location.origin;
+    const currentId = getId(currentApp);
+
+    if (!currentId) {
+      return;
+    }
 
     const map = new Map();
-    map.set(currentApp.appId, currentApp);
+    map.set(currentId, currentApp);
     (services || []).forEach((service) => {
-      if (!service || !service.appId) {
+      const id = getId(service);
+      if (!id) {
         return;
       }
-      map.set(service.appId, service);
+      map.set(id, service);
     });
 
     const apps = Array.from(map.values()).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
@@ -89,8 +90,9 @@
     panel.style.display = 'none';
 
     apps.forEach((app) => {
+      const appId = getId(app);
       const link = global.document.createElement('a');
-      link.href = resolveHref(app, currentApp.appId, currentOrigin);
+      link.href = resolveHref(app, currentId);
       link.style.display = 'flex';
       link.style.alignItems = 'center';
       link.style.gap = '.45rem';
@@ -100,9 +102,9 @@
       link.style.textDecoration = 'none';
       link.style.font = "600 .82rem 'IBM Plex Sans','Segoe UI',sans-serif";
       link.style.color = '#22413c';
-      link.style.background = app.appId === currentApp.appId ? '#e9f3f1' : '#fff';
+      link.style.background = appId === currentId ? '#e9f3f1' : '#fff';
       link.style.marginBottom = '.34rem';
-      if (app.appId === currentApp.appId) {
+      if (appId === currentId) {
         link.setAttribute('aria-current', 'page');
       }
 
@@ -119,7 +121,7 @@
       icon.style.letterSpacing = '.03em';
 
       const label = global.document.createElement('span');
-      label.textContent = app.name || app.appId;
+      label.textContent = app.name || appId;
 
       link.appendChild(icon);
       link.appendChild(label);

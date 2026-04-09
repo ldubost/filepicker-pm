@@ -370,7 +370,7 @@
       },
       onImport(selection) {
         pendingImportSelection = selection;
-        selectPopup = window.open(selection.source.selectUrl, `${selection.source.appId}SelectWindow`, 'width=860,height=620');
+        selectPopup = window.open(selection.source.selectUrl, `${selection.source.id}SelectWindow`, 'width=860,height=620');
         if (!selectPopup) {
           log('Popup was blocked. Allow popups and try again.');
           return;
@@ -407,32 +407,24 @@
 
     function normalizeBasePath(path) {
       if (!path) {
-        return '/';
+        return '';
       }
       return path.endsWith('/') ? path : `${path}/`;
     }
 
+    function getCapability(manifest, action) {
+      const capabilities = Array.isArray(manifest && manifest.capabilities) ? manifest.capabilities : [];
+      return capabilities.find((capability) => String(capability && capability.action || '').toUpperCase() === action) || null;
+    }
+
     function resolveSourceUrl(app) {
-      const entry = app.shareEntry || 'share.html';
-      const path = normalizeBasePath(app.appPath || '/');
-      if (path.startsWith('http://') || path.startsWith('https://')) {
-        return `${path}${entry}`;
+      const saveCapability = getCapability(app, 'SAVE');
+      const entry = String(saveCapability && saveCapability.path || 'share.html').replace(/^\/+/, '');
+      const base = normalizeBasePath(app.url || '');
+      if (!base) {
+        return entry;
       }
-
-      if (path.startsWith('/')) {
-        const localPorts = {
-          cryptpad: '7001',
-          webmail: '7002',
-          xwiki: '7003'
-        };
-        const mappedPort = localPorts[app.appId];
-        if (mappedPort) {
-          return `${globalThis.location.protocol}//${globalThis.location.hostname}:${mappedPort}/${entry}`;
-        }
-        return `${globalThis.location.origin}${path}${entry}`;
-      }
-
-      return `${path}${entry}`;
+      return `${base}${entry}`;
     }
 
     async function loadSources() {
@@ -443,17 +435,18 @@
         }
 
         const services = await response.json();
-        const sourceList = (services || []).filter((service) => {
-          const roles = service.roles || [];
-          return roles.includes('source');
-        });
+        const sourceList = (services || []).filter((service) => !!getCapability(service, 'PICK'));
 
         sourceApps = sourceList.reduce((acc, service) => {
-          acc[service.appId] = {
-            appId: service.appId,
+          const pickCapability = getCapability(service, 'PICK');
+          const sourceItems = Array.isArray(pickCapability && pickCapability.properties && pickCapability.properties.sourceItems)
+            ? pickCapability.properties.sourceItems
+            : [];
+          acc[service.id] = {
+            id: service.id,
             name: service.name,
             file: resolveSourceUrl(service),
-            files: (service.sourceItems || []).map((id) => ({ id, name: id }))
+            files: sourceItems.map((id) => ({ id, name: id }))
           };
           return acc;
         }, {});

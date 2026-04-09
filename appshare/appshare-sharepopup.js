@@ -29,12 +29,59 @@
     return format;
   }
 
+  function formatToMimeType(format) {
+    const normalized = toCanonicalFormat(format);
+    if (normalized === 'Link') {
+      return 'text/uri-list';
+    }
+    if (normalized === 'Text') {
+      return 'text/plain';
+    }
+    if (normalized === 'File as PDF') {
+      return 'application/pdf';
+    }
+    if (normalized === 'Original File') {
+      return 'application/octet-stream';
+    }
+    return '';
+  }
+
+  function mimeTypeToFormat(mimeType) {
+    const normalized = String(mimeType || '').trim().toLowerCase();
+    if (normalized === 'text/uri-list') {
+      return 'Link';
+    }
+    if (normalized === 'text/plain') {
+      return 'Text';
+    }
+    if (normalized === 'application/pdf') {
+      return 'File as PDF';
+    }
+    if (normalized === 'application/octet-stream') {
+      return 'Original File';
+    }
+    return '';
+  }
+
   function normalizePath(path) {
     if (!path) {
       return '';
     }
-
     return path.endsWith('/') ? path : `${path}/`;
+  }
+
+  function getCapability(manifest, action) {
+    const capabilities = Array.isArray(manifest && manifest.capabilities) ? manifest.capabilities : [];
+    return capabilities.find((capability) => String(capability && capability.action || '').toUpperCase() === action) || null;
+  }
+
+  function getMimeTypes(capability) {
+    const mimeTypes = capability && capability.properties && Array.isArray(capability.properties.mimeTypes)
+      ? capability.properties.mimeTypes
+      : [];
+    return mimeTypes
+      .map((mimeType) => String(mimeType || '').trim().toLowerCase())
+      .filter(Boolean);
   }
 
   function createSharePopup(appPathsOrOptions, callerAppPath, options) {
@@ -53,6 +100,44 @@
 
     let overlay = null;
 
+    function unique(values) {
+      return values.filter((value, index, array) => array.indexOf(value) === index);
+    }
+
+    function senderFormatsFromManifest(manifest) {
+      const pickCapability = getCapability(manifest, 'PICK');
+      const formats = getMimeTypes(pickCapability)
+        .map((mimeType) => mimeTypeToFormat(mimeType))
+        .filter(Boolean);
+      return unique(formats);
+    }
+
+    function receiverFormatsFromManifest(manifest) {
+      const saveCapability = getCapability(manifest, 'SAVE');
+      const formats = getMimeTypes(saveCapability)
+        .map((mimeType) => mimeTypeToFormat(mimeType))
+        .filter(Boolean);
+      return unique(formats);
+    }
+
+    function supportsFormat(manifest, format) {
+      const requiredMimeType = formatToMimeType(format);
+      if (!requiredMimeType) {
+        return false;
+      }
+      const supportedMimeTypes = getMimeTypes(getCapability(manifest, 'SAVE'));
+      return supportedMimeTypes.includes(requiredMimeType);
+    }
+
+    function resolveTargetFormat(manifest, senderFormat) {
+      if (supportsFormat(manifest, senderFormat)) {
+        return toCanonicalFormat(senderFormat);
+      }
+
+      const fallback = receiverFormatsFromManifest(manifest)[0] || '';
+      return fallback || toCanonicalFormat(senderFormat);
+    }
+
     function loadJsonViaXhr(url) {
       return new Promise((resolve, reject) => {
         const request = new XMLHttpRequest();
@@ -65,7 +150,7 @@
           if (request.status >= 200 && request.status < 300) {
             try {
               resolve(JSON.parse(request.responseText));
-            } catch (error) {
+            } catch (_error) {
               reject(new Error(`Invalid JSON at ${url}`));
             }
             return;
@@ -97,7 +182,6 @@
         if (!response.ok) {
           throw new Error(`Cannot load JSON: ${url}`);
         }
-
         return await response.json();
       } catch (_error) {
         return loadJsonViaXhr(url);
@@ -148,53 +232,14 @@
       return overlay;
     }
 
-    async function loadServices() {
-      const services = await loadJson(servicesUrl);
-      return Array.isArray(services) ? services : [];
-    }
-
-    function supportsFormat(manifest, format) {
-      const accept = (manifest.acceptFormats || manifest.shareFormats || []).map(toCanonicalFormat);
-      const normalized = toCanonicalFormat(format);
-      if (accept.includes(normalized)) {
-        return true;
-      }
-
-      if (normalized === 'Text') {
-        return accept.includes('Original File');
-      }
-
-      return false;
-    }
-
-    function resolveTargetFormat(manifest, senderFormat) {
-      const receiverFormats = (manifest.acceptFormats || manifest.shareFormats || []).map(toCanonicalFormat);
-      const normalizedSender = toCanonicalFormat(senderFormat);
-
-      if (receiverFormats.includes(normalizedSender)) {
-        return normalizedSender;
-      }
-
-      if (normalizedSender === 'Text' && receiverFormats.includes('Original File')) {
-        return 'Original File';
-      }
-
-      return receiverFormats[0] || normalizedSender;
-    }
-
     function resolveShareUrl(serviceManifest) {
-      const entry = serviceManifest.shareEntry || 'share.html';
-      if (serviceManifest.appPath) {
-        const base = normalizePath(serviceManifest.appPath);
-        return `${base}${entry}`;
+      const saveCapability = getCapability(serviceManifest, 'SAVE');
+      const entry = String(saveCapability && saveCapability.path || 'share.html').replace(/^\/+/, '');
+      const base = normalizePath(serviceManifest && serviceManifest.url || '');
+      if (!base) {
+        return entry;
       }
-
-      if (serviceManifest.url) {
-        const base = normalizePath(serviceManifest.url);
-        return `${base}${entry}`;
-      }
-
-      return entry;
+      return `${base}${entry}`;
     }
 
     async function ensureLoaded() {
@@ -204,7 +249,7 @@
 
       let serviceManifests = [];
       try {
-        serviceManifests = await loadServices();
+        serviceManifests = await loadJson(servicesUrl);
       } catch (_error) {
         serviceManifests = [];
       }
@@ -215,20 +260,26 @@
         state.currentManifest = null;
       }
 
-      const targets = serviceManifests.length
+      const targets = Array.isArray(serviceManifests)
         ? serviceManifests
             .map((serviceManifest) => {
+              const appId = String(serviceManifest && serviceManifest.id || '').trim();
+              if (!appId || !getCapability(serviceManifest, 'SAVE')) {
+                return null;
+              }
+
               return {
-                path: serviceManifest.appPath || serviceManifest.url || '',
+                id: appId,
+                path: serviceManifest.url || '',
                 manifest: serviceManifest,
                 shareUrl: resolveShareUrl(serviceManifest),
-                appUrl: serviceManifest.url || serviceManifest.appPath || serviceManifest.appId
+                appUrl: serviceManifest.url || appId
               };
             })
-            .filter((item) => item.manifest && item.manifest.appId)
+            .filter(Boolean)
         : [];
 
-      state.targets = targets.filter((item) => (item.manifest.roles || []).includes('receiver'));
+      state.targets = targets;
       state.loaded = true;
     }
 
@@ -237,18 +288,18 @@
       ensureLoaded()
         .then(() => {
           const ui = ensureOverlay();
-          const manifestFormats = state.currentManifest
-            ? (state.currentManifest.outputFormats || state.currentManifest.shareFormats || [])
-            : [];
+          const manifestFormats = senderFormatsFromManifest(state.currentManifest);
           const providedFormats = (context && context.outputFormats) || config.outputFormats || [];
-          const senderFormats = (providedFormats.length ? providedFormats : manifestFormats).map(toCanonicalFormat);
+          const senderFormats = unique((providedFormats.length ? providedFormats : manifestFormats)
+            .map((format) => toCanonicalFormat(format))
+            .filter((format) => formatToMimeType(format)));
           const sourceAppName = (context && context.sourceAppName) || config.sourceAppName || 'Current app';
           let selectedSenderFormat = senderFormats[0] || 'Link';
           let selectedTarget = null;
 
           function render() {
             const compatibleTargets = state.targets.filter((target) => supportsFormat(target.manifest, selectedSenderFormat));
-            if (selectedTarget && !compatibleTargets.find((target) => target.path === selectedTarget.path)) {
+            if (selectedTarget && !compatibleTargets.find((target) => target.id === selectedTarget.id)) {
               selectedTarget = null;
             }
             const selectedTargetFormat = selectedTarget
@@ -278,8 +329,7 @@
               </div>
             `;
 
-            const closeButton = ui.dialog.querySelector('#closeAppSharePopup');
-            closeButton.addEventListener('click', () => {
+            ui.dialog.querySelector('#closeAppSharePopup').addEventListener('click', () => {
               ui.host.style.display = 'none';
             });
 
@@ -309,8 +359,8 @@
               compatibleTargets.forEach((target) => {
                 const card = global.document.createElement('button');
                 card.type = 'button';
-                card.style.border = `1px solid ${selectedTarget && selectedTarget.path === target.path ? '#0d6f72' : '#d3dbd9'}`;
-                card.style.background = selectedTarget && selectedTarget.path === target.path ? '#e8f4f1' : '#fff';
+                card.style.border = `1px solid ${selectedTarget && selectedTarget.id === target.id ? '#0d6f72' : '#d3dbd9'}`;
+                card.style.background = selectedTarget && selectedTarget.id === target.id ? '#e8f4f1' : '#fff';
                 card.style.borderRadius = '10px';
                 card.style.padding = '.55rem .6rem';
                 card.style.cursor = 'pointer';
@@ -324,8 +374,7 @@
               });
             }
 
-            const sendButton = ui.dialog.querySelector('#launchAppShareSend');
-            sendButton.addEventListener('click', () => {
+            ui.dialog.querySelector('#launchAppShareSend').addEventListener('click', () => {
               if (!selectedTarget || !selectedTargetFormat) {
                 return;
               }
@@ -337,7 +386,7 @@
                   path: selectedTarget.path,
                   shareUrl: selectedTarget.shareUrl,
                   name: selectedTarget.manifest.name,
-                  appId: selectedTarget.manifest.appId
+                  id: selectedTarget.id
                 },
                 file
               });

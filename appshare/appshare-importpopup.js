@@ -20,40 +20,61 @@
     if (format === 'Original File') {
       return 'File';
     }
+    if (format === 'Text') {
+      return 'TXT';
+    }
     if (format === 'File as PDF') {
       return 'PDF';
     }
     return format;
   }
 
-  function iconForApp(app) {
-    const byId = {
-      cryptpad: 'CP',
-      webmail: 'WM',
-      xwiki: 'XW'
-    };
-    if (byId[app.appId]) {
-      return byId[app.appId];
-    }
-    const words = String(app.name || app.appId || '?').split(/\s+/).filter(Boolean);
-    if (words.length >= 2) {
-      return `${words[0][0]}${words[1][0]}`.toUpperCase();
-    }
-    return String(words[0] || '?').slice(0, 2).toUpperCase();
-  }
-
-  function toCapabilityKey(format) {
+  function formatToMimeType(format) {
     const normalized = toCanonicalFormat(format);
     if (normalized === 'Link') {
-      return 'link';
-    }
-    if (normalized === 'Original File' || normalized === 'File as PDF') {
-      return 'file';
+      return 'text/uri-list';
     }
     if (normalized === 'Text') {
-      return 'text';
+      return 'text/plain';
     }
-    return String(normalized || '').toLowerCase();
+    if (normalized === 'File as PDF') {
+      return 'application/pdf';
+    }
+    if (normalized === 'Original File') {
+      return 'application/octet-stream';
+    }
+    return '';
+  }
+
+  function mimeTypeToFormat(mimeType) {
+    const normalized = String(mimeType || '').trim().toLowerCase();
+    if (normalized === 'text/uri-list') {
+      return 'Link';
+    }
+    if (normalized === 'text/plain') {
+      return 'Text';
+    }
+    if (normalized === 'application/pdf') {
+      return 'File as PDF';
+    }
+    if (normalized === 'application/octet-stream') {
+      return 'Original File';
+    }
+    return '';
+  }
+
+  function getCapability(manifest, action) {
+    const capabilities = Array.isArray(manifest && manifest.capabilities) ? manifest.capabilities : [];
+    return capabilities.find((capability) => String(capability && capability.action || '').toUpperCase() === action) || null;
+  }
+
+  function getMimeTypes(capability) {
+    const mimeTypes = capability && capability.properties && Array.isArray(capability.properties.mimeTypes)
+      ? capability.properties.mimeTypes
+      : [];
+    return mimeTypes
+      .map((mimeType) => String(mimeType || '').trim().toLowerCase())
+      .filter(Boolean);
   }
 
   function normalizePath(path) {
@@ -61,6 +82,10 @@
       return '';
     }
     return path.endsWith('/') ? path : `${path}/`;
+  }
+
+  function unique(values) {
+    return values.filter((value, index, array) => array.indexOf(value) === index);
   }
 
   function createImportPopup(options) {
@@ -131,45 +156,37 @@
     }
 
     function sourceSupportsFormat(sourceManifest, format) {
-      const sourceFormats = (sourceManifest.shareFormats || sourceManifest.acceptFormats || []).map(toCanonicalFormat);
-      return sourceFormats.includes(format);
+      const pickCapability = getCapability(sourceManifest, 'PICK');
+      const sourceMimeTypes = getMimeTypes(pickCapability);
+      const mimeType = formatToMimeType(format);
+      return !!mimeType && sourceMimeTypes.includes(mimeType);
     }
 
     function getSourceExportFormats(sourceManifest, selectedImportFormat) {
-      const key = toCapabilityKey(selectedImportFormat);
-      const fromManifest = sourceManifest.sourceExportFormats || {};
-      const explicit = Array.isArray(fromManifest[key]) ? fromManifest[key] : [];
-      if (explicit.length) {
-        return explicit;
+      if (!sourceSupportsFormat(sourceManifest, selectedImportFormat)) {
+        return [];
       }
-
-      if (sourceSupportsFormat(sourceManifest, selectedImportFormat)) {
-        return [prettyFormat(selectedImportFormat)];
-      }
-
-      return [];
+      return [prettyFormat(selectedImportFormat)];
     }
 
     function buildShareUrl(service) {
-      const entry = service.shareEntry || 'share.html';
-      if (service.appPath) {
-        return `${normalizePath(service.appPath)}${entry}`;
+      const saveCapability = getCapability(service, 'SAVE');
+      const entry = String(saveCapability && saveCapability.path || 'share.html').replace(/^\/+/, '');
+      const base = normalizePath(service.url || '');
+      if (!base) {
+        return entry;
       }
-      if (service.url) {
-        return `${normalizePath(service.url)}${entry}`;
-      }
-      return entry;
+      return `${base}${entry}`;
     }
 
     function buildSelectUrl(service) {
-      const entry = service.selectEntry || 'select.html';
-      if (service.appPath) {
-        return `${normalizePath(service.appPath)}${entry}`;
+      const pickCapability = getCapability(service, 'PICK');
+      const entry = String(pickCapability && pickCapability.path || 'select.html').replace(/^\/+/, '');
+      const base = normalizePath(service.url || '');
+      if (!base) {
+        return entry;
       }
-      if (service.url) {
-        return `${normalizePath(service.url)}${entry}`;
-      }
-      return entry;
+      return `${base}${entry}`;
     }
 
     async function ensureLoaded() {
@@ -180,10 +197,31 @@
       const currentManifest = await loadJson(manifestUrl);
       const services = await loadJson(servicesUrl);
 
-      const manifestFormats = (currentManifest.acceptFormats || currentManifest.shareFormats || []).map(toCanonicalFormat);
-      state.importFormats = supportedInputFormats.filter((format, index, arr) => arr.indexOf(format) === index && manifestFormats.includes(format));
-      state.sources = services || [];
+      const currentSaveCapability = getCapability(currentManifest, 'SAVE');
+      const manifestFormats = unique(getMimeTypes(currentSaveCapability)
+        .map((mimeType) => mimeTypeToFormat(mimeType))
+        .filter(Boolean));
+      state.importFormats = unique(supportedInputFormats)
+        .filter((format) => manifestFormats.includes(format));
+      state.sources = Array.isArray(services) ? services : [];
       state.loaded = true;
+    }
+
+    function iconForApp(app) {
+      const id = String(app && app.id || '').toLowerCase();
+      const byId = {
+        cryptpad: 'CP',
+        webmail: 'WM',
+        xwiki: 'XW'
+      };
+      if (byId[id]) {
+        return byId[id];
+      }
+      const words = String(app.name || id || '?').split(/\s+/).filter(Boolean);
+      if (words.length >= 2) {
+        return `${words[0][0]}${words[1][0]}`.toUpperCase();
+      }
+      return String(words[0] || '?').slice(0, 2).toUpperCase();
     }
 
     function open() {
@@ -199,7 +237,7 @@
               const exportFormats = selectedImportFormat
                 ? getSourceExportFormats(source, selectedImportFormat)
                 : [];
-              const isCompatible = exportFormats.length > 0 && (source.roles || []).includes('source');
+              const isCompatible = exportFormats.length > 0 && !!getCapability(source, 'PICK');
               return {
                 source,
                 exportFormats,
@@ -214,13 +252,13 @@
 
             const compatibleSources = sourceCards.filter((item) => item.isCompatible);
 
-            if (!selectedSource || !compatibleSources.find((item) => item.source.appId === selectedSource.appId)) {
+            if (!selectedSource || !compatibleSources.find((item) => item.source.id === selectedSource.id)) {
               selectedSource = compatibleSources[0] ? compatibleSources[0].source : null;
               const first = compatibleSources[0];
               selectedExportFormat = first && first.exportFormats[0] ? first.exportFormats[0] : null;
             }
 
-            const selectedEntry = compatibleSources.find((entry) => selectedSource && entry.source.appId === selectedSource.appId) || null;
+            const selectedEntry = compatibleSources.find((entry) => selectedSource && entry.source.id === selectedSource.id) || null;
             const exportFormats = selectedEntry ? selectedEntry.exportFormats : [];
             if (!selectedSource) {
               selectedExportFormat = null;
@@ -287,17 +325,17 @@
                 const source = entry.source;
                 const card = global.document.createElement('button');
                 card.type = 'button';
-                card.style.border = `1px solid ${selectedSource && selectedSource.appId === source.appId ? '#0d6f72' : '#d3dbd9'}`;
-                card.style.background = selectedSource && selectedSource.appId === source.appId ? '#e8f4f1' : '#fff';
+                card.style.border = `1px solid ${selectedSource && selectedSource.id === source.id ? '#0d6f72' : '#d3dbd9'}`;
+                card.style.background = selectedSource && selectedSource.id === source.id ? '#e8f4f1' : '#fff';
                 card.style.borderRadius = '10px';
                 card.style.padding = '.55rem .6rem';
                 card.style.cursor = 'pointer';
                 card.style.textAlign = 'left';
                 const icon = iconForApp(source);
-                card.innerHTML = `<span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:#2c6f6c;color:#fff;font:700 .67rem 'IBM Plex Sans','Segoe UI',sans-serif;letter-spacing:.03em;margin-right:.4rem;vertical-align:middle;">${icon}</span><strong style="color:#21403d;vertical-align:middle;">${source.name}</strong><small style="display:block;color:#5c726f;margin-top:.25rem;">${source.url || source.appPath || source.appId}</small>`;
+                card.innerHTML = `<span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:#2c6f6c;color:#fff;font:700 .67rem 'IBM Plex Sans','Segoe UI',sans-serif;letter-spacing:.03em;margin-right:.4rem;vertical-align:middle;">${icon}</span><strong style="color:#21403d;vertical-align:middle;">${source.name}</strong><small style="display:block;color:#5c726f;margin-top:.25rem;">${source.url || source.id}</small>`;
                 card.addEventListener('click', () => {
                   selectedSource = source;
-                  const match = compatibleSources.find((item) => item.source.appId === source.appId);
+                  const match = compatibleSources.find((item) => item.source.id === source.id);
                   selectedExportFormat = match && match.exportFormats[0] ? match.exportFormats[0] : null;
                   render();
                 });
@@ -312,8 +350,7 @@
               filesHost.textContent = `Source format: ${selectedExportFormat}`;
             }
 
-            const importBtn = ui.dialog.querySelector('#launchAppShareImport');
-            importBtn.addEventListener('click', () => {
+            ui.dialog.querySelector('#launchAppShareImport').addEventListener('click', () => {
               if (!selectedSource || !selectedExportFormat || !selectedImportFormat) {
                 return;
               }
@@ -322,12 +359,11 @@
                 importFormat: selectedImportFormat,
                 exportFormat: selectedExportFormat,
                 source: {
-                  appId: selectedSource.appId,
+                  id: selectedSource.id,
                   name: selectedSource.name,
                   shareUrl: buildShareUrl(selectedSource),
                   selectUrl: buildSelectUrl(selectedSource),
-                  url: selectedSource.url || '',
-                  appPath: selectedSource.appPath || ''
+                  url: selectedSource.url || ''
                 }
               });
             });

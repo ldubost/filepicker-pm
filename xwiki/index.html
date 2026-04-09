@@ -303,14 +303,14 @@
       },
       onLaunch(selection) {
         pendingShareTarget = {
-          appId: selection.target.appId,
+          id: selection.target.id,
           name: selection.target.name,
           shareUrl: selection.target.shareUrl,
           sourceFormat: selection.sourceFormat,
           targetFormat: selection.targetFormat
         };
         pendingShareFile = selection.file || null;
-        sharePopupWindow = window.open(selection.target.shareUrl, `${selection.target.appId}ShareWindow`, 'width=780,height=560');
+        sharePopupWindow = window.open(selection.target.shareUrl, `${selection.target.id}ShareWindow`, 'width=780,height=560');
         if (!sharePopupWindow) {
           log('Popup was blocked. Allow popups and try again.');
         } else {
@@ -329,7 +329,7 @@
       },
       onImport(selection) {
         pendingImportSelection = selection;
-        selectPopupWindow = window.open(selection.source.selectUrl, `${selection.source.appId}SelectWindow`, 'width=860,height=620');
+        selectPopupWindow = window.open(selection.source.selectUrl, `${selection.source.id}SelectWindow`, 'width=860,height=620');
         if (!selectPopupWindow) {
           log('Popup was blocked. Allow popups and try again.');
         } else {
@@ -403,32 +403,23 @@
 
     function normalizeBasePath(path) {
       if (!path) {
-        return '/';
+        return '';
       }
       return path.endsWith('/') ? path : `${path}/`;
     }
 
+    function getCapability(manifest, action) {
+      const capabilities = Array.isArray(manifest && manifest.capabilities) ? manifest.capabilities : [];
+      return capabilities.find((capability) => String(capability && capability.action || '').toUpperCase() === action) || null;
+    }
+
     function resolveAppUrl(app) {
-      const entry = app.shareEntry || 'share.html';
-      const basePath = normalizeBasePath(app.appPath || '/');
-
-      if (basePath.startsWith('http://') || basePath.startsWith('https://')) {
-        return `${basePath}${entry}`;
+      const saveCapability = getCapability(app, 'SAVE');
+      const entry = String(saveCapability && saveCapability.path || 'share.html').replace(/^\/+/, '');
+      const basePath = normalizeBasePath(app.url || '');
+      if (!basePath) {
+        return entry;
       }
-
-      if (basePath.startsWith('/')) {
-        const ports = {
-          cryptpad: '7001',
-          webmail: '7002',
-          xwiki: '7003'
-        };
-        const port = ports[app.appId];
-        if (port) {
-          return `${location.protocol}//${location.hostname}:${port}/${entry}`;
-        }
-        return `${location.origin}${basePath}${entry}`;
-      }
-
       return `${basePath}${entry}`;
     }
 
@@ -510,14 +501,18 @@
           throw new Error('Cannot load appshare-services.json');
         }
         const services = await response.json();
-        const sourceList = (services || []).filter((service) => (service.roles || []).includes('source'));
+        const sourceList = (services || []).filter((service) => !!getCapability(service, 'PICK'));
 
         sourceApps = sourceList.reduce((acc, service) => {
-          acc[service.appId] = {
-            appId: service.appId,
+          const pickCapability = getCapability(service, 'PICK');
+          const sourceItems = Array.isArray(pickCapability && pickCapability.properties && pickCapability.properties.sourceItems)
+            ? pickCapability.properties.sourceItems
+            : [];
+          acc[service.id] = {
+            id: service.id,
             name: service.name,
             file: resolveAppUrl(service),
-            files: (service.sourceItems || []).map((id) => ({ id, name: id }))
+            files: sourceItems.map((id) => ({ id, name: id }))
           };
           return acc;
         }, {});
@@ -628,7 +623,7 @@
 
       importSourceApp = app;
       pendingImportRequest = { requestId: nextRequestId(), query: { id: selectedSourceFileId } };
-      importPopupWindow = window.open(app.file, `${app.appId}ImportWindow`, 'width=780,height=560');
+      importPopupWindow = window.open(app.file, `${app.id}ImportWindow`, 'width=780,height=560');
       if (!importPopupWindow) {
         log('Popup was blocked. Allow popups and try again.');
       } else {

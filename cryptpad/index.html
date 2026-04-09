@@ -235,7 +235,7 @@
         pendingRequest = null;
         selectedShareFormat = selection.targetFormat || selection.sourceFormat || 'Link';
         activeTargetApp = {
-          key: selection.target.appId,
+          key: selection.target.id,
           file: selection.target.shareUrl,
           name: selection.target.name
         };
@@ -253,7 +253,7 @@
       },
       onImport(selection) {
         pendingImportSelection = selection;
-        selectPopupWindow = window.open(selection.source.selectUrl, `${selection.source.appId}SelectWindow`, 'width=860,height=620');
+        selectPopupWindow = window.open(selection.source.selectUrl, `${selection.source.id}SelectWindow`, 'width=860,height=620');
         if (!selectPopupWindow) {
           log('Popup was blocked. Allow popups and try again.');
           return;

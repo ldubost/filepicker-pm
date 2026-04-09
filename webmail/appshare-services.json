@@ -1,138 +1,75 @@
 [
   {
-    "appId": "cryptpad",
+    "id": "cryptpad",
     "name": "CryptPad",
-    "appPath": "http://localhost:7001/",
-    "protocol": "AppShare/1.0",
-    "shareEntry": "share.html",
-    "roles": [
-      "sender",
-      "receiver",
-      "source"
-    ],
-    "messages": {
-      "send": [
-        "shared-message",
-        "file-request",
-        "ack"
-      ],
-      "receive": [
-        "ready",
-        "shared-message",
-        "file-request",
-        "file-response",
-        "file-not-found",
-        "ack"
-      ]
-    },
-    "shareFormats": [
-      "Link",
-      "Original File",
-      "File as PDF"
-    ],
-    "outputFormats": [
-      "Link",
-      "Original File",
-      "File as PDF"
-    ],
-    "acceptFormats": [
-      "Link",
-      "Original File",
-      "File as PDF"
-    ],
-    "receiverActions": {
-      "link": [
-        "Create URL entry"
-      ],
-      "text": [
-        "Code Pad",
-        "File"
-      ],
-      "other": [
-        "Create attached file"
-      ]
-    },
-    "notes": "CryptPad is the central AppShare hub in this demo.",
     "url": "http://localhost:7001",
-    "sourceExportFormats": {
-      "link": [
-        "Link"
-      ],
-      "file": [
-        "File"
-      ],
-      "text": [
-        "Code Pad",
-        "File"
-      ]
-    },
-    "selectEntry": "select.html"
+    "version": "2.0.0",
+    "capabilities": [
+      {
+        "action": "PICK",
+        "properties": {
+          "mimeTypes": [
+            "text/uri-list",
+            "text/plain",
+            "application/octet-stream",
+            "application/pdf"
+          ],
+          "sourceItems": [
+            "f-001",
+            "f-002",
+            "f-003"
+          ]
+        },
+        "path": "select.html"
+      },
+      {
+        "action": "SAVE",
+        "properties": {
+          "mimeTypes": [
+            "text/uri-list",
+            "text/plain",
+            "application/octet-stream",
+            "application/pdf"
+          ]
+        },
+        "path": "share.html"
+      }
+    ]
   },
   {
-    "appId": "xwiki",
+    "id": "xwiki",
     "name": "XWiki",
-    "appPath": "http://localhost:7003/",
-    "protocol": "AppShare/1.0",
-    "shareEntry": "share.html",
-    "roles": [
-      "receiver",
-      "source"
-    ],
-    "messages": {
-      "send": [
-        "ready",
-        "ack",
-        "file-response",
-        "file-not-found"
-      ],
-      "receive": [
-        "shared-message",
-        "file-request"
-      ]
-    },
-    "shareFormats": [
-      "Link",
-      "Original File",
-      "File as PDF"
-    ],
-    "acceptFormats": [
-      "Link",
-      "Original File",
-      "File as PDF"
-    ],
-    "receiverActions": {
-      "link": [
-        "Append to page"
-      ],
-      "txt": [
-        "Create page",
-        "Append to page",
-        "Replace Page",
-        "Attach to page"
-      ],
-      "other": [
-        "Attach to existing page",
-        "Append as viewer to existing page",
-        "Attach to new page",
-        "Append as viewer macro to new page"
-      ]
-    },
-    "sourceItems": [
-      "xwiki-001",
-      "xwiki-002"
-    ],
     "url": "http://localhost:7003",
-    "sourceExportFormats": {
-      "link": [
-        "Link"
-      ],
-      "file": [
-        "Wiki Syntax",
-        "HTML",
-        "Original File",
-        "Export from PDF"
-      ]
-    },
-    "selectEntry": "select.html"
+    "version": "2.0.0",
+    "capabilities": [
+      {
+        "action": "PICK",
+        "properties": {
+          "mimeTypes": [
+            "text/uri-list",
+            "text/plain",
+            "application/octet-stream",
+            "application/pdf"
+          ],
+          "sourceItems": [
+            "xwiki-001",
+            "xwiki-002"
+          ]
+        },
+        "path": "select.html"
+      },
+      {
+        "action": "SAVE",
+        "properties": {
+          "mimeTypes": [
+            "text/uri-list",
+            "text/plain",
+            "application/octet-stream",
+            "application/pdf"
+          ]
+        },
+        "path": "share.html"
+      }
+    ]
   }
 ]
