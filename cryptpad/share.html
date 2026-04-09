@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CryptPad Share</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 1.2rem;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 20% 5%, #fef6df 0%, rgba(254, 246, 223, 0) 45%), #f5f2e9;
+      color: #1f2d2b;
+    }
+
+    .panel {
+      max-width: 920px;
+      margin: 0 auto;
+      border: 1px solid #d7d1c2;
+      border-radius: 12px;
+      background: #fffdf8;
+      padding: 0.9rem;
+      display: grid;
+      gap: 0.7rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.3rem;
+    }
+
+    p {
+      margin: 0;
+      color: #5b6a67;
+      font-size: 0.92rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border: 1px solid #d7d1c2;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    th, td {
+      padding: 0.65rem;
+      text-align: left;
+      border-bottom: 1px solid #ece7db;
+      font-size: 0.9rem;
+    }
+
+    th {
+      background: #f9f6ef;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      color: #56615f;
+      letter-spacing: 0.04em;
+    }
+
+    tr:last-child td { border-bottom: 0; }
+
+    .type-pill {
+      display: inline-block;
+      padding: 0.17rem 0.5rem;
+      border-radius: 999px;
+      background: #edf5f4;
+      color: #285857;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    pre {
+      margin: 0;
+      padding: 0.75rem;
+      border-radius: 10px;
+      background: #1f2a2c;
+      color: #d7efea;
+      min-height: 130px;
+      white-space: pre-wrap;
+      font-family: "IBM Plex Mono", "Cascadia Code", monospace;
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <h1>CryptPad</h1>
+    <p>Share view for receiving and providing AppShare files.</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>File</th>
+          <th>Type</th>
+          <th>Author</th>
+          <th>Updated</th>
+        </tr>
+      </thead>
+      <tbody id="fileRows"></tbody>
+    </table>
+
+    <pre id="log"></pre>
+  </main>
+
+  <script src="/appshare/appshare-protocol.js"></script>
+  <script>
+    const fileRows = document.getElementById('fileRows');
+    const logEl = document.getElementById('log');
+
+    const files = [
+      {
+        id: 'f-001',
+        name: 'Q2-notes.txt',
+        type: 'txt',
+        author: 'Nadia Martin',
+        updated: '2026-04-03',
+        fileUrl: 'https://files.demo.local/docs/Q2-notes.txt',
+        fileContent: 'Q2 planning notes:\n- Improve onboarding\n- Finalize release checklist\n- Prepare demo assets'
+      },
+      {
+        id: 'f-002',
+        name: 'Product-brief.docx',
+        type: 'docx',
+        author: 'Jules Corbin',
+        updated: '2026-04-06',
+        fileUrl: 'https://files.demo.local/docs/Product-brief.docx',
+        fileContent: 'Product brief draft v3.2\nOwner: Product Team\nScope: sharing and collaboration improvements.'
+      },
+      {
+        id: 'f-003',
+        name: 'Security-overview.pdf',
+        type: 'pdf',
+        author: 'Maya Legrand',
+        updated: '2026-04-08',
+        fileUrl: 'https://files.demo.local/docs/Security-overview.pdf',
+        fileContent: 'Security overview highlights:\n- Data classification model\n- Access control matrix\n- Incident response workflow'
+      }
+    ];
+
+    function log(message) {
+      logEl.textContent += message + '\n';
+    }
+
+    function renderFiles() {
+      fileRows.innerHTML = files.map((file) => `
+        <tr>
+          <td>${file.name}</td>
+          <td><span class="type-pill">${file.type}</span></td>
+          <td>${file.author}</td>
+          <td>${file.updated}</td>
+        </tr>
+      `).join('');
+    }
+
+    function upsertManagedFile(fileData, fallbackSource) {
+      const fileName = fileData.name || 'imported-file';
+      const fileType = (fileData.type || 'txt').toLowerCase();
+      const existing = files.find((item) => item.name === fileName && item.type === fileType);
+      const entry = {
+        id: existing ? existing.id : `f-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        name: fileName,
+        type: fileType,
+        author: fileData.author || fallbackSource || 'External App',
+        updated: new Date().toISOString().slice(0, 10),
+        fileUrl: fileData.fileUrl || 'n/a',
+        fileContent: fileData.fileContent || ''
+      };
+
+      if (existing) {
+        Object.assign(existing, entry);
+      } else {
+        files.unshift(entry);
+      }
+      renderFiles();
+      return entry;
+    }
+
+    const protocol = createExchangeProtocol({
+      onRejectedOrigin(origin) {
+        log(`Ignored message from unexpected origin: ${origin}`);
+      }
+    });
+
+    protocol.receive('*', ({ data, reply }) => {
+      if (data.type === 'shared-message') {
+        const shared = data.file || {
+          name: data.name,
+          type: data.type,
+          author: data.sourceApp || 'External App',
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent
+        };
+        const stored = upsertManagedFile(shared, data.sourceApp || 'External App');
+        log(`CryptPad received file from ${data.sourceApp || 'external app'}: ${stored.name}`);
+        reply('ack', { status: `stored in CryptPad: ${stored.name}` });
+        return;
+      }
+
+      if (data.type === 'file-request') {
+        const query = data.query || {};
+        let candidate = null;
+        if (query.id) {
+          candidate = files.find((file) => file.id === query.id);
+        }
+        if (!candidate) {
+          candidate = files[0] || null;
+        }
+
+        if (!candidate) {
+          reply('file-not-found', {
+            requestId: data.requestId || 'n/a',
+            status: 'CryptPad has no file available'
+          });
+          return;
+        }
+
+        reply('file-response', {
+          requestId: data.requestId || 'n/a',
+          sourceApp: 'CryptPad',
+          file: candidate,
+          fileUrl: candidate.fileUrl,
+          fileContent: candidate.fileContent,
+          shareFormat: 'Original File',
+          sentAt: new Date().toISOString()
+        });
+        log(`CryptPad provided file to request ${data.requestId || 'n/a'}: ${candidate.name}`);
+      }
+    });
+
+    window.addEventListener('load', () => {
+      renderFiles();
+
+      if (!window.opener) {
+        log('No opener found. Open this page from another app.');
+        return;
+      }
+
+      const targetOrigin = protocol.getOpenerTargetOrigin();
+      protocol.sendToOpener('ready', {}, targetOrigin);
+      log(`Sent ready to opener (targetOrigin: ${targetOrigin}).`);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>XWiki</title>
+  <style>
+    :root {
+      --ink: #2c251c;
+      --line: #ded1bd;
+      --accent: #8c5c1d;
+    }
+
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 85% 0%, #fff8ef 0%, #f9f4eb 46%, #efe5d6 100%);
+      color: var(--ink);
+      padding: 1.25rem;
+    }
+
+    .page {
+      max-width: 900px;
+      margin: 0 auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      padding: 1rem;
+      display: grid;
+      gap: 0.85rem;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.7rem;
+      border-bottom: 1px solid #eadfce;
+      padding-bottom: 0.65rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.3rem;
+    }
+
+    .export-btn,
+    .share-btn,
+    .upload-btn,
+    .import-btn {
+      border: 1px solid #c8b79f;
+      border-radius: 8px;
+      background: #fff8ee;
+      color: #5e4b30;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 0.42rem 0.62rem;
+      cursor: pointer;
+    }
+
+    .wiki-content {
+      border: 1px solid #eadfce;
+      background: #fffcf7;
+      border-radius: 10px;
+      padding: 0.8rem;
+      color: #56442d;
+      line-height: 1.45;
+      font-size: 0.92rem;
+    }
+
+    .attachments {
+      border-top: 1px solid #eadfce;
+      padding-top: 0.75rem;
+      display: grid;
+      gap: 0.55rem;
+    }
+
+    .attachments h2 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    .attachment-row {
+      border: 1px solid #eadfce;
+      border-radius: 8px;
+      background: #fff;
+      padding: 0.55rem 0.6rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .attachment-meta {
+      display: grid;
+      gap: 0.15rem;
+      color: #5c4a30;
+      font-size: 0.85rem;
+    }
+
+    .attachment-name {
+      font-weight: 700;
+      color: #3d311f;
+    }
+
+    .controls {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      border-top: 1px solid #eadfce;
+      padding-top: 0.7rem;
+    }
+
+    .import-picker {
+      position: fixed;
+      inset: 0;
+      background: rgba(34, 24, 17, 0.44);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 50;
+    }
+
+    .import-picker.visible { display: flex; }
+
+    .import-dialog {
+      width: min(640px, 100%);
+      border: 1px solid #d9c8af;
+      background: #fff;
+      border-radius: 10px;
+      padding: 0.9rem;
+      box-shadow: 0 14px 35px rgba(42, 31, 19, 0.23);
+      display: grid;
+      gap: 0.55rem;
+    }
+
+    .import-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .import-head h3 {
+      margin: 0;
+      font-size: 1rem;
+      color: #5e4b30;
+    }
+
+    .import-close {
+      border: 1px solid #d7cab4;
+      background: #fff8ee;
+      border-radius: 8px;
+      color: #6a5639;
+      font: inherit;
+      padding: 0.35rem 0.55rem;
+      cursor: pointer;
+    }
+
+    .source-apps,
+    .source-files {
+      display: grid;
+      gap: 0.45rem;
+    }
+
+    .source-app-btn,
+    .source-file-btn {
+      border: 1px solid #d8c9af;
+      border-radius: 8px;
+      background: #fff;
+      color: #5c4a30;
+      text-align: left;
+      font: inherit;
+      padding: 0.45rem 0.58rem;
+      cursor: pointer;
+    }
+
+    .source-app-btn.active,
+    .source-file-btn.active {
+      border-color: #8c5c1d;
+      background: #fff2de;
+      color: #4f3e28;
+    }
+
+    .import-action-row {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .import-selected-btn {
+      border: 1px solid #8c5c1d;
+      border-radius: 8px;
+      background: #8c5c1d;
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      padding: 0.42rem 0.66rem;
+      cursor: pointer;
+    }
+
+    .import-selected-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    pre {
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      padding: 0.7rem;
+      min-height: 120px;
+      white-space: pre-wrap;
+      font-family: "IBM Plex Mono", "Cascadia Code", monospace;
+      font-size: 0.85rem;
+      color: #4f3d25;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <h1>Engineering.Release.Notes</h1>
+      <button type="button" class="export-btn" id="sharePage">Share</button>
+    </header>
+
+    <section class="wiki-content">
+      <p><strong>Release 2026.04</strong> introduces AppShare flows for send, receive, and source retrieval between CryptPad, Webmail, and XWiki.</p>
+      <p>This page keeps release notes and artifacts for the current integration sprint.</p>
+    </section>
+
+    <section class="attachments">
+      <h2>Attachments</h2>
+      <div id="attachmentList"></div>
+    </section>
+
+    <section class="controls">
+      <input id="uploadInput" type="file" hidden />
+      <button type="button" class="upload-btn" id="uploadButton">Upload</button>
+      <button type="button" class="import-btn" id="importButton" title="Import from source">&#128206;</button>
+    </section>
+
+    <section id="importPicker" class="import-picker" aria-hidden="true">
+      <div class="import-dialog" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+        <div class="import-head">
+          <h3 id="importTitle">Import from AppShare sources</h3>
+          <button type="button" class="import-close" id="closeImport">Close</button>
+        </div>
+        <div id="sourceAppList" class="source-apps"></div>
+        <div id="sourceFileList" class="source-files"></div>
+        <div class="import-action-row">
+          <button type="button" class="import-selected-btn" id="importSelected" disabled>Import selected file</button>
+        </div>
+      </div>
+    </section>
+
+    <pre id="log"></pre>
+  </main>
+
+  <script src="/appshare/appshare-menu.js"></script>
+  <script src="/appshare/appshare-protocol.js"></script>
+  <script src="/appshare/appshare-popup-ui.js"></script>
+  <script src="/appshare/appshare-sharepopup.js"></script>
+  <script src="/appshare/appshare-importpopup.js"></script>
+  <script>
+    const attachmentList = document.getElementById('attachmentList');
+    const sharePage = document.getElementById('sharePage');
+    const uploadInput = document.getElementById('uploadInput');
+    const uploadButton = document.getElementById('uploadButton');
+    const importButton = document.getElementById('importButton');
+    const importPicker = document.getElementById('importPicker');
+    const closeImport = document.getElementById('closeImport');
+    const sourceAppList = document.getElementById('sourceAppList');
+    const sourceFileList = document.getElementById('sourceFileList');
+    const importSelected = document.getElementById('importSelected');
+    const logEl = document.getElementById('log');
+
+    const protocol = createExchangeProtocol({
+      onRejectedOrigin(origin) {
+        log(`Ignored message from unexpected origin: ${origin}`);
+      }
+    });
+
+    initAppShareMenu({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json'
+    });
+
+    const sharePopup = createSharePopup({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json',
+      sourceAppName: 'XWiki',
+      outputFormats: ['Link', 'Original File', 'File as PDF'],
+      onLog(message) {
+        log(message);
+      },
+      onLaunch(selection) {
+        pendingShareTarget = {
+          appId: selection.target.appId,
+          name: selection.target.name,
+          shareUrl: selection.target.shareUrl,
+          sourceFormat: selection.sourceFormat,
+          targetFormat: selection.targetFormat
+        };
+        pendingShareFile = selection.file || null;
+        sharePopupWindow = window.open(selection.target.shareUrl, `${selection.target.appId}ShareWindow`, 'width=780,height=560');
+        if (!sharePopupWindow) {
+          log('Popup was blocked. Allow popups and try again.');
+        } else {
+          log(`Opened ${selection.target.name} for share.`);
+        }
+      }
+    });
+
+    const importPopup = createImportPopup({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json',
+      sourceAppName: 'XWiki',
+      supportedInputFormats: ['File', 'Text'],
+      onLog(message) {
+        log(message);
+      },
+      onImport(selection) {
+        pendingImportSelection = selection;
+        selectPopupWindow = window.open(selection.source.selectUrl, `${selection.source.appId}SelectWindow`, 'width=860,height=620');
+        if (!selectPopupWindow) {
+          log('Popup was blocked. Allow popups and try again.');
+        } else {
+          log(`Opened ${selection.source.name} selection screen.`);
+        }
+      }
+    });
+
+    let attachments = [
+      {
+        id: 'xwiki-att-001',
+        name: 'Architecture-notes.txt',
+        type: 'txt',
+        author: 'XWiki Space',
+        updated: '2026-04-09',
+        fileUrl: 'https://xwiki/files/Architecture-notes.txt',
+        fileContent: 'Architecture notes from XWiki.'
+      },
+      {
+        id: 'xwiki-att-002',
+        name: 'Release-dashboard.pdf',
+        type: 'pdf',
+        author: 'XWiki Space',
+        updated: '2026-04-09',
+        fileUrl: 'https://xwiki/files/Release-dashboard.pdf',
+        fileContent: 'Release dashboard exported to PDF.'
+      }
+    ];
+
+    let sourceApps = {};
+    let selectedSourceKey = null;
+    let selectedSourceFileId = null;
+    let requestCounter = 0;
+    let selectPopupWindow = null;
+    let pendingImportSelection = null;
+    let importPopupWindow = null;
+    let importSourceApp = null;
+    let pendingImportRequest = null;
+    let sharePopupWindow = null;
+    let pendingShareTarget = null;
+    let pendingShareFile = null;
+
+    function log(message) {
+      logEl.textContent += message + '\n';
+    }
+
+    function normalizeBasePath(path) {
+      if (!path) {
+        return '/';
+      }
+      return path.endsWith('/') ? path : `${path}/`;
+    }
+
+    function resolveAppUrl(app) {
+      const entry = app.shareEntry || 'share.html';
+      const basePath = normalizeBasePath(app.appPath || '/');
+
+      if (basePath.startsWith('http://') || basePath.startsWith('https://')) {
+        return `${basePath}${entry}`;
+      }
+
+      if (basePath.startsWith('/')) {
+        const ports = {
+          cryptpad: '7001',
+          webmail: '7002',
+          xwiki: '7003'
+        };
+        const port = ports[app.appId];
+        if (port) {
+          return `${location.protocol}//${location.hostname}:${port}/${entry}`;
+        }
+        return `${location.origin}${basePath}${entry}`;
+      }
+
+      return `${basePath}${entry}`;
+    }
+
+    function nextRequestId() {
+      requestCounter += 1;
+      return `xwiki-req-${requestCounter}`;
+    }
+
+    function renderAttachments() {
+      attachmentList.innerHTML = attachments.map((file) => `
+        <div class="attachment-row">
+          <div class="attachment-meta">
+            <span class="attachment-name">${file.name}</span>
+            <span>${file.type.toUpperCase()} | ${file.author} | ${file.updated}</span>
+          </div>
+          <button type="button" class="share-btn" data-share-id="${file.id}">Share</button>
+        </div>
+      `).join('');
+    }
+
+    function openImportPicker() {
+      importPicker.classList.add('visible');
+      importPicker.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeImportPicker() {
+      importPicker.classList.remove('visible');
+      importPicker.setAttribute('aria-hidden', 'true');
+    }
+
+    function renderSourceApps() {
+      const entries = Object.entries(sourceApps);
+      sourceAppList.innerHTML = entries.length
+        ? entries.map(([key, app]) => `
+          <button type="button" class="source-app-btn ${selectedSourceKey === key ? 'active' : ''}" data-source-app="${key}">${app.name}</button>
+        `).join('')
+        : '<div>No source app available.</div>';
+    }
+
+    function renderSourceFiles() {
+      const app = sourceApps[selectedSourceKey];
+      const files = app ? app.files : [];
+      sourceFileList.innerHTML = files.length
+        ? files.map((item) => `
+          <button type="button" class="source-file-btn ${selectedSourceFileId === item.id ? 'active' : ''}" data-source-file-id="${item.id}">${item.name}</button>
+        `).join('')
+        : '<div>No source file listed.</div>';
+      importSelected.disabled = !selectedSourceFileId;
+    }
+
+    function upsertAttachment(fileData, fallbackAuthor) {
+      const fileName = fileData.name || 'imported-file';
+      const fileType = (fileData.type || 'txt').toLowerCase();
+      const existing = attachments.find((item) => item.name === fileName && item.type === fileType);
+      const next = {
+        id: existing ? existing.id : `xwiki-att-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        name: fileName,
+        type: fileType,
+        author: fileData.author || fallbackAuthor || 'Imported source',
+        updated: new Date().toISOString().slice(0, 10),
+        fileUrl: fileData.fileUrl || 'n/a',
+        fileContent: fileData.fileContent || ''
+      };
+
+      if (existing) {
+        Object.assign(existing, next);
+      } else {
+        attachments.unshift(next);
+      }
+
+      renderAttachments();
+      return next;
+    }
+
+    async function loadSources() {
+      try {
+        const response = await fetch('./appshare-services.json');
+        if (!response.ok) {
+          throw new Error('Cannot load appshare-services.json');
+        }
+        const services = await response.json();
+        const sourceList = (services || []).filter((service) => (service.roles || []).includes('source'));
+
+        sourceApps = sourceList.reduce((acc, service) => {
+          acc[service.appId] = {
+            appId: service.appId,
+            name: service.name,
+            file: resolveAppUrl(service),
+            files: (service.sourceItems || []).map((id) => ({ id, name: id }))
+          };
+          return acc;
+        }, {});
+
+        const first = Object.keys(sourceApps)[0] || null;
+        selectedSourceKey = first;
+        selectedSourceFileId = first && sourceApps[first].files[0] ? sourceApps[first].files[0].id : null;
+      } catch (error) {
+        log(`Failed to load sources: ${error.message}`);
+      }
+    }
+
+    attachmentList.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-share-id]');
+      if (!button) {
+        return;
+      }
+
+      const file = attachments.find((item) => item.id === button.dataset.shareId);
+      if (!file) {
+        return;
+      }
+
+      sharePopup.open({ file });
+    });
+
+    sharePage.addEventListener('click', () => {
+      const sharedPageFile = {
+        id: 'xwiki-page-export',
+        name: 'Engineering.Release.Notes.txt',
+        type: 'txt',
+        author: 'XWiki Space',
+        updated: new Date().toISOString().slice(0, 10),
+        fileUrl: 'https://xwiki/files/Engineering.Release.Notes.txt',
+        fileContent: 'Exported page content from Engineering.Release.Notes'
+      };
+      sharePopup.open({
+        file: sharedPageFile,
+        outputFormats: ['TXT', 'PDF'],
+        sourceAppName: 'XWiki'
+      });
+      log('Share action opened share popup.');
+    });
+
+    uploadButton.addEventListener('click', () => {
+      uploadInput.click();
+    });
+
+    uploadInput.addEventListener('change', () => {
+      const file = uploadInput.files && uploadInput.files[0];
+      if (!file) {
+        return;
+      }
+
+      upsertAttachment({
+        name: file.name,
+        type: (file.name.split('.').pop() || 'bin').toLowerCase(),
+        author: 'Local upload',
+        fileUrl: `local://${file.name}`,
+        fileContent: 'Local uploaded file'
+      }, 'Local upload');
+      log(`Uploaded attachment: ${file.name}`);
+      uploadInput.value = '';
+    });
+
+    importButton.addEventListener('click', () => {
+      importPopup.open();
+    });
+
+    closeImport.addEventListener('click', () => {
+      closeImportPicker();
+    });
+
+    importPicker.addEventListener('click', (event) => {
+      if (event.target === importPicker) {
+        closeImportPicker();
+      }
+    });
+
+    sourceAppList.addEventListener('click', (event) => {
+      const appButton = event.target.closest('[data-source-app]');
+      if (!appButton) {
+        return;
+      }
+
+      selectedSourceKey = appButton.dataset.sourceApp;
+      const app = sourceApps[selectedSourceKey];
+      selectedSourceFileId = app && app.files.length ? app.files[0].id : null;
+      renderSourceApps();
+      renderSourceFiles();
+    });
+
+    sourceFileList.addEventListener('click', (event) => {
+      const fileButton = event.target.closest('[data-source-file-id]');
+      if (!fileButton) {
+        return;
+      }
+
+      selectedSourceFileId = fileButton.dataset.sourceFileId;
+      renderSourceFiles();
+    });
+
+    importSelected.addEventListener('click', () => {
+      const app = sourceApps[selectedSourceKey];
+      if (!app || !selectedSourceFileId) {
+        return;
+      }
+
+      importSourceApp = app;
+      pendingImportRequest = { requestId: nextRequestId(), query: { id: selectedSourceFileId } };
+      importPopupWindow = window.open(app.file, `${app.appId}ImportWindow`, 'width=780,height=560');
+      if (!importPopupWindow) {
+        log('Popup was blocked. Allow popups and try again.');
+      } else {
+        log(`Opened ${app.name} to import file.`);
+      }
+    });
+
+    protocol.receive('*', ({ data, source }) => {
+      if (data.type === 'appshare-selected-file') {
+        if (!selectPopupWindow || source !== selectPopupWindow) {
+          return;
+        }
+
+        const imported = data.file || {
+          name: 'imported-file',
+          type: 'txt',
+          author: data.sourceApp || 'Source App',
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent
+        };
+        const stored = upsertAttachment(imported, data.sourceApp || 'Source App');
+        log(`Imported file from ${data.sourceApp || (pendingImportSelection ? pendingImportSelection.source.name : 'source')}: ${stored.name}`);
+        return;
+      }
+
+      if (data.type === 'ready') {
+        if (sharePopupWindow && source === sharePopupWindow && pendingShareTarget && pendingShareFile) {
+          const payload = {
+            type: 'shared-message',
+            file: pendingShareFile,
+            fileUrl: pendingShareFile.fileUrl,
+            fileContent: pendingShareFile.fileContent,
+            shareFormat: pendingShareTarget.targetFormat || pendingShareTarget.sourceFormat || 'Original File',
+            destination: pendingShareTarget.name,
+            message: `Sharing ${pendingShareFile.name} from XWiki`,
+            sourceApp: 'XWiki',
+            sentAt: new Date().toISOString()
+          };
+          const targetOrigin = pendingShareTarget.shareUrl.startsWith('http')
+            ? new URL(pendingShareTarget.shareUrl).origin
+            : protocol.getTargetOrigin(pendingShareTarget.shareUrl);
+          protocol.send(sharePopupWindow, 'shared-message', payload, targetOrigin);
+          log(`Sent ${pendingShareFile.name} to ${pendingShareTarget.name}.`);
+          return;
+        }
+
+        if (importPopupWindow && source === importPopupWindow && importSourceApp && pendingImportRequest) {
+          const targetOrigin = importSourceApp.file.startsWith('http')
+            ? new URL(importSourceApp.file).origin
+            : protocol.getTargetOrigin(importSourceApp.file);
+          protocol.send(importPopupWindow, 'file-request', {
+            requestId: pendingImportRequest.requestId,
+            query: pendingImportRequest.query,
+            requester: 'XWiki'
+          }, targetOrigin);
+          log(`Requested file from ${importSourceApp.name}.`);
+          return;
+        }
+      }
+
+      if (data.type === 'ack' && sharePopupWindow && source === sharePopupWindow) {
+        log(`Share confirmed by ${pendingShareTarget ? pendingShareTarget.name : 'target'}: ${data.status}`);
+        return;
+      }
+
+      if (data.type === 'file-response' && importPopupWindow && source === importPopupWindow) {
+        const imported = data.file || {
+          name: 'imported-file',
+          type: 'txt',
+          author: data.sourceApp || 'Source App',
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent
+        };
+        const stored = upsertAttachment(imported, data.sourceApp || 'Source App');
+        closeImportPicker();
+        log(`Imported file from ${data.sourceApp || 'source'}: ${stored.name}`);
+        return;
+      }
+
+      if (data.type === 'file-not-found' && importPopupWindow && source === importPopupWindow) {
+        log(`Import failed: ${data.status || 'not found'}`);
+      }
+    });
+
+    renderAttachments();
+    loadSources().then(() => {
+      renderSourceApps();
+      renderSourceFiles();
+    });
+  </script>
+</body>
+</html>

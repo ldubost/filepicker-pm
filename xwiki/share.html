@@ -1,0 +1,575 @@
+<!-- share.html -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>App C - XWiki</title>
+  <style>
+    :root {
+      --bg: #f9f4eb;
+      --ink: #2c251c;
+      --line: #ded1bd;
+      --accent: #8c5c1d;
+    }
+
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 85% 0%, #fff8ef 0%, #f9f4eb 46%, #efe5d6 100%);
+      color: var(--ink);
+      padding: 1.25rem;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.3rem;
+    }
+
+    .logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 0.85rem;
+      letter-spacing: 0.04em;
+      margin: 0;
+    }
+
+    h1 { margin: 0; font-size: 1.25rem; }
+    p { margin: 0.2rem 0 0.7rem; color: #625543; }
+
+    .panel {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 10px;
+      padding: 0.8rem;
+      margin-bottom: 0.8rem;
+      display: grid;
+      gap: 0.7rem;
+    }
+
+    .filter {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font: inherit;
+      padding: 0.5rem 0.6rem;
+      background: #fffcf7;
+      color: var(--ink);
+    }
+
+    .tree {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      max-height: 240px;
+      overflow: auto;
+      font-size: 0.9rem;
+    }
+
+    .tree ul {
+      list-style: none;
+      margin: 0;
+      padding-left: 1rem;
+    }
+
+    .tree li { margin: 0.08rem 0; }
+    .tree .node-row {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.08rem 0;
+    }
+    .tree .expand-btn {
+      width: 16px;
+      height: 16px;
+      border: 0;
+      background: transparent;
+      color: #6b532f;
+      font: inherit;
+      font-weight: 700;
+      line-height: 1;
+      padding: 0;
+      cursor: pointer;
+      text-align: center;
+      flex: 0 0 16px;
+    }
+    .tree .expand-spacer {
+      width: 16px;
+      height: 16px;
+      flex: 0 0 16px;
+    }
+    .tree .node-select {
+      border: 0;
+      background: transparent;
+      color: #5d4625;
+      font: inherit;
+      font-weight: 500;
+      padding: 0;
+      cursor: pointer;
+      text-align: left;
+    }
+    .tree .node-select.active {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .tree .node-select.leaf {
+      color: #3f3324;
+    }
+    .tree .toggle-sign {
+      border: 0;
+      background: transparent;
+      color: inherit;
+    }
+    .tree .tree-children {
+      margin-top: 0;
+    }
+    .tree .empty { color: #8b7a62; }
+
+    .target {
+      border: 1px dashed #c8b79f;
+      border-radius: 8px;
+      padding: 0.55rem 0.65rem;
+      background: #fff8ee;
+      color: #69543a;
+      font-size: 0.88rem;
+    }
+
+    .share-row {
+      border: 1px solid #eadfce;
+      border-radius: 8px;
+      background: #fffcf7;
+      padding: 0.6rem;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .share-meta {
+      flex: 1 1 230px;
+      min-width: 230px;
+    }
+
+    .actions {
+      flex: 1 1 260px;
+      min-width: 250px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+
+    .actions-wrap {
+      flex: 1 1 260px;
+      min-width: 250px;
+      display: grid;
+      justify-items: end;
+      gap: 0.35rem;
+    }
+
+    .action-btn {
+      border: 1px solid #8c5c1d;
+      border-radius: 8px;
+      background: #8c5c1d;
+      color: #fff;
+      font: inherit;
+      font-size: 0.82rem;
+      padding: 0.38rem 0.55rem;
+      cursor: pointer;
+    }
+
+    .action-btn.active {
+      filter: brightness(0.92);
+    }
+
+    .action-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .progress-msg {
+      width: 100%;
+      text-align: right;
+      font-size: 0.83rem;
+      color: #6c5637;
+      min-height: 1.2em;
+    }
+
+    pre {
+      margin: 0;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 10px;
+      padding: 0.75rem;
+      min-height: 170px;
+      white-space: pre-wrap;
+      font-family: "IBM Plex Mono", "Cascadia Code", monospace;
+      font-size: 0.87rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="logo">XW</div>
+    <h1>App C - XWiki</h1>
+  </div>
+  <p>This app can receive files from CryptPad and provide files back to CryptPad.</p>
+
+  <section class="panel">
+    <input id="filter" class="filter" type="text" placeholder="Quick filter pages (title)..." />
+    <div id="pageTree" class="tree"></div>
+    <div id="targetInfo" class="target">Selected page: none</div>
+    <div class="share-row">
+      <div class="share-meta">
+        <div id="shareInfo" class="target">Incoming share: none</div>
+      </div>
+      <div class="actions-wrap">
+        <div id="actionOptions" class="actions">No action available yet.</div>
+        <div id="actionProgress" class="progress-msg"></div>
+      </div>
+    </div>
+  </section>
+
+  <pre id="log"></pre>
+
+  <script src="/appshare/appshare-protocol.js"></script>
+  <script>
+    const logEl = document.getElementById('log');
+    const filterInput = document.getElementById('filter');
+    const pageTree = document.getElementById('pageTree');
+    const targetInfo = document.getElementById('targetInfo');
+    const shareInfo = document.getElementById('shareInfo');
+    const actionOptions = document.getElementById('actionOptions');
+    const actionProgress = document.getElementById('actionProgress');
+
+    const wikiTree = [
+      {
+        label: 'Main',
+        children: [
+          {
+            label: 'Project',
+            children: [
+              { label: 'Main.Project.Plan', page: true },
+              { label: 'Main.Project.Roadmap', page: true }
+            ]
+          },
+          {
+            label: 'Portal',
+            children: [
+              { label: 'Main.Portal.WebHome', page: true }
+            ]
+          }
+        ]
+      },
+      {
+        label: 'Engineering',
+        children: [
+          {
+            label: 'Architecture',
+            children: [
+              { label: 'Engineering.Architecture.Decisions', page: true },
+              { label: 'Engineering.Architecture.Integrations', page: true }
+            ]
+          },
+          {
+            label: 'Release',
+            children: [
+              { label: 'Engineering.Release.Notes', page: true },
+              { label: 'Engineering.Release.SecurityReview', page: true }
+            ]
+          }
+        ]
+      },
+      {
+        label: 'KnowledgeBase',
+        children: [
+          {
+            label: 'Guides',
+            children: [
+              { label: 'KnowledgeBase.Guides.Onboarding', page: true },
+              { label: 'KnowledgeBase.Guides.SharingFiles', page: true }
+            ]
+          }
+        ]
+      }
+    ];
+
+    const sourceFiles = [
+      {
+        id: 'xwiki-001',
+        name: 'Architecture-notes.txt',
+        type: 'txt',
+        author: 'XWiki Space',
+        fileUrl: 'https://xwiki/files/Architecture-notes.txt',
+        fileContent: 'Architecture notes from XWiki.\n- service map\n- API boundaries\n- deployment overview'
+      },
+      {
+        id: 'xwiki-002',
+        name: 'Release-dashboard.pdf',
+        type: 'pdf',
+        author: 'XWiki Space',
+        fileUrl: 'https://xwiki/files/Release-dashboard.pdf',
+        fileContent: 'Release dashboard exported to PDF for stakeholders.'
+      }
+    ];
+
+    let selectedPage = null;
+    let currentShare = null;
+    let selectedAction = null;
+    const expandedSections = new Set();
+
+    function log(message) {
+      logEl.textContent += message + '\n';
+    }
+
+    const protocol = createExchangeProtocol({
+      onRejectedOrigin(origin) {
+        log(`Ignored message from unexpected origin: ${origin}`);
+      }
+    });
+
+    function showActionInProgress(message) {
+      actionProgress.textContent = message;
+      logEl.textContent = `${message}\n${logEl.textContent}`;
+    }
+
+    function renderTreeNodes(nodes, query, pathPrefix, labelPath) {
+      return nodes.map((node, index) => {
+        const key = `${pathPrefix}/${node.label}/${index}`;
+        const fullPath = labelPath ? `${labelPath}/${node.label}` : node.label;
+
+        if (node.page) {
+          if (query && !node.label.toLowerCase().includes(query)) {
+            return '';
+          }
+
+          const isActive = selectedPage === fullPath;
+          return `<li><div class="node-row"><span class="expand-spacer"></span><button type="button" class="node-select leaf ${isActive ? 'active' : ''}" data-page="${fullPath}">${node.label}</button></div></li>`;
+        }
+
+        const childrenHtml = renderTreeNodes(node.children || [], query, key, fullPath).join('');
+        const matchesQuery = !query || fullPath.toLowerCase().includes(query);
+        if (!childrenHtml && !matchesQuery) {
+          return '';
+        }
+
+        const isExpanded = expandedSections.has(key);
+        const isActive = selectedPage === fullPath;
+        return `
+          <li>
+            <div class="node-row">
+              <button type="button" class="expand-btn" data-section-toggle="${key}"><span class="toggle-sign">${childrenHtml ? (isExpanded ? '-' : '+') : ''}</span></button>
+              <button type="button" class="node-select ${isActive ? 'active' : ''}" data-page="${fullPath}">${node.label}</button>
+            </div>
+            <ul class="tree-children" ${(isExpanded && childrenHtml) ? '' : 'hidden'}>
+              ${childrenHtml}
+            </ul>
+          </li>
+        `;
+      });
+    }
+
+    function renderTree(filterText) {
+      const query = (filterText || '').trim().toLowerCase();
+
+      const html = renderTreeNodes(wikiTree, query, 'root', '').join('');
+
+      pageTree.innerHTML = html ? `<ul>${html}</ul>` : '<div class="empty">No pages match this filter.</div>';
+    }
+
+    function getXWikiActions(share) {
+      if (!share) {
+        return [];
+      }
+
+      if (share.format === 'Link') {
+        return ['Append to page'];
+      }
+
+      if (share.sourceType === 'txt') {
+        return ['Create page', 'Append to page', 'Replace Page', 'Attach to page'];
+      }
+
+      return [
+        'Attach to existing page',
+        'Append as viewer to existing page',
+        'Attach to new page',
+        'Append as viewer macro to new page'
+      ];
+    }
+
+    function renderActions(share) {
+      const actions = getXWikiActions(share);
+      if (!actions.length) {
+        actionOptions.textContent = 'No action available yet.';
+        actionProgress.textContent = '';
+        selectedAction = null;
+        return;
+      }
+
+      selectedAction = actions[0];
+      const disabledAttr = selectedPage ? '' : 'disabled';
+      actionOptions.innerHTML = actions.map((action, index) => `
+        <button type="button" class="action-btn ${index === 0 ? 'active' : ''}" data-action="${action}" ${disabledAttr}>${action}</button>
+      `).join('');
+    }
+
+    function setActionButtonsDisabled(disabled) {
+      actionOptions.querySelectorAll('[data-action]').forEach((button) => {
+        button.disabled = disabled;
+      });
+    }
+
+    function buildSharedArtifact(data) {
+      const file = data.file || {};
+      const format = data.shareFormat || 'Link';
+      const url = data.fileUrl || file.fileUrl || 'n/a';
+      const content = data.fileContent || file.fileContent || 'n/a';
+      const sourceType = (file.type || '').toLowerCase();
+
+      if (format === 'Original File') {
+        return { format, name: file.name || 'unknown-file', url, content, sourceType };
+      }
+
+      if (format === 'File as PDF') {
+        const sourceName = file.name || 'shared-file';
+        return {
+          format,
+          name: sourceName.replace(/\.[^.]+$/, '') + '.pdf',
+          url: `${url}${url.includes('?') ? '&' : '?'}format=pdf`,
+          content: `Converted PDF generated from ${sourceName}`,
+          sourceType: 'pdf'
+        };
+      }
+
+      return {
+        format: 'Link',
+        name: file.name || 'shared-link',
+        url,
+        content: 'Link-only share. No file body transferred.',
+        sourceType
+      };
+    }
+
+    protocol.receive('*', ({ data, reply }) => {
+
+      if (data.type === 'shared-message') {
+        currentShare = buildSharedArtifact(data);
+        selectedPage = null;
+        targetInfo.textContent = 'Selected page: none';
+        actionProgress.textContent = '';
+        log('Received payload from CryptPad:');
+        log(JSON.stringify(data, null, 2));
+
+        shareInfo.textContent = `Incoming share: ${currentShare.name} | mode: ${currentShare.format}`;
+        renderActions(currentShare);
+        log(`File to store in XWiki: ${currentShare.name}`);
+        log(`File URL: ${currentShare.url}`);
+        log(`File content: ${currentShare.content.slice(0, 140)}`);
+
+        reply('ack', { status: 'received in XWiki' });
+        return;
+      }
+
+      if (data.type === 'file-request') {
+        const query = data.query || {};
+        let candidate = null;
+        if (query.id) {
+          candidate = sourceFiles.find((file) => file.id === query.id);
+        }
+        if (!candidate) {
+          candidate = sourceFiles[0] || null;
+        }
+
+        if (!candidate) {
+          reply('file-not-found', {
+            requestId: data.requestId || 'n/a',
+            status: 'No file available in XWiki source'
+          });
+          return;
+        }
+
+        reply('file-response', {
+          requestId: data.requestId || 'n/a',
+          sourceApp: 'XWiki',
+          file: candidate,
+          fileUrl: candidate.fileUrl,
+          fileContent: candidate.fileContent,
+          shareFormat: 'Original File',
+          sentAt: new Date().toISOString()
+        });
+        log(`Provided file to CryptPad: ${candidate.name}`);
+        return;
+      }
+
+      log(`Received unknown message: ${JSON.stringify(data, null, 2)}`);
+    });
+
+    pageTree.addEventListener('click', (event) => {
+      const sectionButton = event.target.closest('[data-section-toggle]');
+      if (sectionButton) {
+        const section = sectionButton.dataset.sectionToggle;
+        if (expandedSections.has(section)) {
+          expandedSections.delete(section);
+        } else {
+          expandedSections.add(section);
+        }
+        renderTree(filterInput.value);
+        return;
+      }
+
+      const selectButton = event.target.closest('[data-page]');
+      if (!selectButton) {
+        return;
+      }
+
+      selectedPage = selectButton.dataset.page;
+      targetInfo.textContent = `Selected page: ${selectedPage}`;
+      setActionButtonsDisabled(false);
+      log(`Selected XWiki destination page: ${selectedPage}`);
+      renderTree(filterInput.value);
+    });
+
+    actionOptions.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-action]');
+      if (!button) {
+        return;
+      }
+
+      actionOptions.querySelectorAll('[data-action]').forEach((item) => {
+        item.classList.remove('active');
+      });
+      button.classList.add('active');
+      selectedAction = button.dataset.action;
+      showActionInProgress(`Action in progress: ${selectedAction} ${currentShare ? currentShare.name : ''}`);
+      log(`Selected XWiki storage action: ${selectedAction}`);
+    });
+
+    filterInput.addEventListener('input', () => {
+      renderTree(filterInput.value);
+    });
+
+    renderTree('');
+
+    window.addEventListener('load', () => {
+      if (!window.opener) {
+        log('No opener found. Open this page from CryptPad.');
+        return;
+      }
+
+      const targetOrigin = protocol.getOpenerTargetOrigin();
+      protocol.sendToOpener('ready', {}, targetOrigin);
+      log(`Sent ready to CryptPad (targetOrigin: ${targetOrigin}).`);
+    });
+  </script>
+</body>
+</html>

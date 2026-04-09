@@ -1,0 +1,515 @@
+<!-- index.html (CryptPad) -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CryptPad - File Share Demo</title>
+  <style>
+    :root {
+      --bg: #f5f2e9;
+      --panel: #fffdf8;
+      --ink: #1f2d2b;
+      --muted: #5b6a67;
+      --line: #d7d1c2;
+      --accent: #0d6f72;
+      --accent-2: #1f8f73;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 20% 5%, #fef6df 0%, rgba(254, 246, 223, 0) 45%),
+        radial-gradient(circle at 85% 0%, #e0f3e8 0%, rgba(224, 243, 232, 0) 40%),
+        var(--bg);
+      min-height: 100vh;
+      padding: 2rem 1rem;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 10px 30px rgba(20, 33, 31, 0.08);
+      overflow: hidden;
+    }
+
+    .hero {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(120deg, #fdf8ea, #eef8f1);
+    }
+
+    .hero-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.7rem;
+    }
+
+    .import-icon-btn {
+      border: 1px solid #c0d2cd;
+      border-radius: 8px;
+      background: #f4fbf8;
+      color: #2e5a53;
+      font: inherit;
+      font-weight: 700;
+      line-height: 1;
+      padding: 0.38rem 0.5rem;
+      cursor: pointer;
+      margin-top: 0.2rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      letter-spacing: 0.02em;
+    }
+
+    .subtitle {
+      margin: 0.45rem 0 0;
+      color: var(--muted);
+    }
+
+    .content {
+      padding: 1rem 1.5rem 1.5rem;
+      display: grid;
+      gap: 1rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    th, td {
+      padding: 0.8rem;
+      text-align: left;
+      border-bottom: 1px solid #ece7db;
+      font-size: 0.95rem;
+    }
+
+    th {
+      background: #f9f6ef;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #56615f;
+    }
+
+    tr:last-child td { border-bottom: 0; }
+
+    .type-pill {
+      display: inline-block;
+      padding: 0.2rem 0.5rem;
+      border-radius: 999px;
+      background: #edf5f4;
+      color: #285857;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    button {
+      border: 0;
+      border-radius: 9px;
+      padding: 0.5rem 0.8rem;
+      cursor: pointer;
+      font: inherit;
+      transition: transform 120ms ease, opacity 120ms ease;
+    }
+
+    button:hover { transform: translateY(-1px); }
+
+    .share-btn {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    pre {
+      margin: 0;
+      padding: 0.85rem;
+      background: #1f2a2c;
+      color: #d7efea;
+      border-radius: 10px;
+      min-height: 140px;
+      white-space: pre-wrap;
+      font-size: 0.88rem;
+      font-family: "IBM Plex Mono", "Cascadia Code", monospace;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="hero">
+      <div class="hero-row">
+        <h1>CryptPad</h1>
+        <button type="button" class="import-icon-btn" id="importFromSource" title="Import from source">&#128206;</button>
+      </div>
+      <p class="subtitle">CryptPad is a demo file managing files</p>
+    </header>
+
+    <section class="content">
+      <table>
+        <thead>
+          <tr>
+            <th>File</th>
+            <th>Type</th>
+            <th>Author</th>
+            <th>Updated</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="fileRows"></tbody>
+      </table>
+
+      <pre id="log"></pre>
+    </section>
+  </main>
+
+  <script src="/appshare/appshare-menu.js"></script>
+  <script src="/appshare/appshare-protocol.js"></script>
+  <script src="/appshare/appshare-popup-ui.js"></script>
+  <script src="/appshare/appshare-sharepopup.js"></script>
+  <script src="/appshare/appshare-importpopup.js"></script>
+  <script>
+    const logEl = document.getElementById('log');
+    const fileRows = document.getElementById('fileRows');
+    const importFromSource = document.getElementById('importFromSource');
+
+    const files = [
+      {
+        id: 'f-001',
+        name: 'Q2-notes.txt',
+        type: 'txt',
+        author: 'Nadia Martin',
+        updated: '2026-04-03',
+        fileUrl: 'https://files.demo.local/docs/Q2-notes.txt',
+        fileContent: 'Q2 planning notes:\n- Improve onboarding\n- Finalize release checklist\n- Prepare demo assets'
+      },
+      {
+        id: 'f-002',
+        name: 'Product-brief.docx',
+        type: 'docx',
+        author: 'Jules Corbin',
+        updated: '2026-04-06',
+        fileUrl: 'https://files.demo.local/docs/Product-brief.docx',
+        fileContent: 'Product brief draft v3.2\nOwner: Product Team\nScope: sharing and collaboration improvements.'
+      },
+      {
+        id: 'f-003',
+        name: 'Security-overview.pdf',
+        type: 'pdf',
+        author: 'Maya Legrand',
+        updated: '2026-04-08',
+        fileUrl: 'https://files.demo.local/docs/Security-overview.pdf',
+        fileContent: 'Security overview highlights:\n- Data classification model\n- Access control matrix\n- Incident response workflow'
+      }
+    ];
+
+    initAppShareMenu({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json'
+    });
+
+    const sharePopup = createSharePopup({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json',
+      sourceAppName: 'CryptPad',
+      outputFormats: ['Link', 'Original File', 'File as PDF'],
+      onLog(message) {
+        log(message);
+      },
+      onLaunch(selection) {
+        pendingRequest = null;
+        selectedShareFormat = selection.targetFormat || selection.sourceFormat || 'Link';
+        activeTargetApp = {
+          key: selection.target.appId,
+          file: selection.target.shareUrl,
+          name: selection.target.name
+        };
+        openAppPopup(activeTargetApp, 'share');
+      }
+    });
+
+    const importPopup = createImportPopup({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json',
+      sourceAppName: 'CryptPad',
+      supportedInputFormats: ['Link', 'File', 'Text'],
+      onLog(message) {
+        log(message);
+      },
+      onImport(selection) {
+        pendingImportSelection = selection;
+        selectPopupWindow = window.open(selection.source.selectUrl, `${selection.source.appId}SelectWindow`, 'width=860,height=620');
+        if (!selectPopupWindow) {
+          log('Popup was blocked. Allow popups and try again.');
+          return;
+        }
+        log(`Opened ${selection.source.name} selection screen.`);
+      }
+    });
+
+    function log(message) {
+      logEl.textContent += message + '\n';
+    }
+
+    const protocol = createExchangeProtocol({
+      onRejectedOrigin(origin) {
+        log(`Ignored message from unexpected origin: ${origin}`);
+      }
+    });
+
+    let popup = null;
+    let pendingShare = null;
+    let pendingRequest = null;
+    let activeTargetApp = null;
+    let selectedShareFormat = 'Link';
+    let pendingMode = null;
+    let requestCounter = 0;
+    let selectPopupWindow = null;
+    let pendingImportSelection = null;
+
+    function nextRequestId() {
+      requestCounter += 1;
+      return `cryptpad-req-${requestCounter}`;
+    }
+
+    function upsertManagedFile(fileData, fallbackSource) {
+      const fileName = fileData.name || 'imported-file';
+      const fileType = (fileData.type || 'txt').toLowerCase();
+      const existing = files.find((item) => item.name === fileName && item.type === fileType);
+      const entry = {
+        id: existing ? existing.id : `f-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        name: fileName,
+        type: fileType,
+        author: fileData.author || fallbackSource || 'External App',
+        updated: new Date().toISOString().slice(0, 10),
+        fileUrl: fileData.fileUrl || 'n/a',
+        fileContent: fileData.fileContent || ''
+      };
+
+      if (existing) {
+        Object.assign(existing, entry);
+      } else {
+        files.unshift(entry);
+      }
+
+      renderFiles();
+      return entry;
+    }
+
+    function renderFiles() {
+      fileRows.innerHTML = files.map((file) => `
+        <tr>
+          <td>${file.name}</td>
+          <td><span class="type-pill">${file.type}</span></td>
+          <td>${file.author}</td>
+          <td>${file.updated}</td>
+          <td><button class="share-btn" data-file-id="${file.id}">Share</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function openAppPopup(app, mode) {
+      activeTargetApp = app;
+      pendingMode = mode;
+      popup = window.open(app.file, `${app.key}Window`, 'width=780,height=560');
+
+      if (!popup) {
+        log('Popup was blocked. Allow popups and try again.');
+        return;
+      }
+
+      log(`Opened ${app.name}. Waiting for ready message...`);
+    }
+
+    fileRows.addEventListener('click', (event) => {
+      const shareButton = event.target.closest('[data-file-id]');
+      if (!shareButton) {
+        return;
+      }
+
+      const selected = files.find((file) => file.id === shareButton.dataset.fileId);
+      if (!selected) {
+        return;
+      }
+
+      pendingShare = selected;
+      log(`Selected ${selected.name}. Opened AppShare popup.`);
+      sharePopup.open({ file: selected });
+    });
+
+    renderFiles();
+
+    importFromSource.addEventListener('click', () => {
+      importPopup.open();
+    });
+
+    protocol.receive('*', ({ data, source, reply }) => {
+      if (data.type === 'appshare-selected-file') {
+        if (!selectPopupWindow || source !== selectPopupWindow) {
+          return;
+        }
+
+        const imported = data.file || {
+          name: 'imported-file',
+          type: 'txt',
+          author: data.sourceApp || 'External App',
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent
+        };
+        const stored = upsertManagedFile(imported, data.sourceApp || 'External App');
+        log(`CryptPad imported file from ${data.sourceApp || (pendingImportSelection ? pendingImportSelection.source.name : 'source app')}: ${stored.name}`);
+        return;
+      }
+
+      if (data.type === 'ready') {
+        if (popup && source !== popup) {
+          log('Ignored ready from a different window.');
+          return;
+        }
+
+        if (pendingMode === 'share') {
+          if (!pendingShare || !activeTargetApp) {
+            log('Received ready, but no pending share exists.');
+            return;
+          }
+
+          log(`Received ready from ${activeTargetApp.name}. Sending payload...`);
+
+          const payload = {
+            type: 'shared-message',
+            file: pendingShare,
+            fileUrl: pendingShare.fileUrl,
+            fileContent: pendingShare.fileContent,
+            shareFormat: selectedShareFormat,
+            destination: activeTargetApp.name,
+            message: `Sharing ${pendingShare.name} from CryptPad`,
+            sentAt: new Date().toISOString()
+          };
+
+          const targetOrigin = protocol.getTargetOrigin(activeTargetApp.file);
+          protocol.send(popup, 'shared-message', payload, targetOrigin);
+          return;
+        }
+
+        if (pendingMode === 'request') {
+          if (!pendingRequest || !activeTargetApp) {
+            log('Received ready, but no pending fetch exists.');
+            return;
+          }
+
+          log(`Received ready from ${activeTargetApp.name}. Requesting file...`);
+          const targetOrigin = protocol.getTargetOrigin(activeTargetApp.file);
+          protocol.send(popup, 'file-request', {
+            requestId: pendingRequest.requestId,
+            query: pendingRequest.query,
+            requester: 'CryptPad'
+          }, targetOrigin);
+          return;
+        }
+
+        log('Received ready, but no active operation was set.');
+        return;
+      }
+
+      if (data.type === 'shared-message') {
+        const shared = data.file || {
+          name: data.name,
+          type: data.type,
+          author: data.sourceApp || 'External App',
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent
+        };
+        const stored = upsertManagedFile(shared, data.sourceApp || 'External App');
+        log(`CryptPad received file from ${data.sourceApp || 'external app'}: ${stored.name}`);
+        reply('ack', { status: `stored in CryptPad: ${stored.name}` });
+        return;
+      }
+
+      if (data.type === 'file-request') {
+        const query = data.query || {};
+        let candidate = null;
+        if (query.id) {
+          candidate = files.find((file) => file.id === query.id);
+        }
+        if (!candidate) {
+          candidate = files[0] || null;
+        }
+
+        if (!candidate) {
+          reply('file-not-found', {
+            requestId: data.requestId || 'n/a',
+            status: 'CryptPad has no file available'
+          });
+          return;
+        }
+
+        reply('file-response', {
+          requestId: data.requestId || 'n/a',
+          sourceApp: 'CryptPad',
+          file: candidate,
+          fileUrl: candidate.fileUrl,
+          fileContent: candidate.fileContent,
+          shareFormat: 'Original File',
+          sentAt: new Date().toISOString()
+        });
+        log(`CryptPad provided file to request ${data.requestId || 'n/a'}: ${candidate.name}`);
+        return;
+      }
+
+      if (data.type === 'ack') {
+        if (popup && source !== popup) {
+          log('Ignored ack from a different window.');
+          return;
+        }
+        const appName = activeTargetApp ? activeTargetApp.name : 'destination app';
+        log(`Received ack from ${appName}: ${data.status}`);
+        return;
+      }
+
+      if (data.type === 'file-response') {
+        if (popup && source !== popup) {
+          log('Ignored file response from a different window.');
+          return;
+        }
+
+        const imported = data.file || {
+          name: 'imported-file',
+          type: 'txt',
+          author: data.sourceApp || 'External App',
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent
+        };
+        const stored = upsertManagedFile(imported, data.sourceApp || 'External App');
+        log(`CryptPad imported file from ${data.sourceApp || activeTargetApp?.name || 'source app'}: ${stored.name}`);
+        return;
+      }
+
+      if (data.type === 'file-not-found') {
+        if (popup && source !== popup) {
+          log('Ignored file-not-found from a different window.');
+          return;
+        }
+        log(`File request failed: ${data.status || 'not found'}`);
+        return;
+      }
+
+      log(`Received unknown message: ${JSON.stringify(data, null, 2)}`);
+    });
+  </script>
+</body>
+</html>

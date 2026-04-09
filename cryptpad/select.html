@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CryptPad Select File</title>
+  <style>
+    body { margin: 0; padding: 1rem; font-family: "IBM Plex Sans", "Segoe UI", sans-serif; background: #eef9f3; color: #1f3d33; }
+    .panel { max-width: 760px; margin: 0 auto; border: 1px solid #c8dfd3; border-radius: 10px; background: #fff; padding: 0.9rem; display: grid; gap: 0.7rem; }
+    h1 { margin: 0; font-size: 1.15rem; }
+    .filter { border: 1px solid #c8dfd3; border-radius: 8px; font: inherit; padding: 0.45rem 0.6rem; }
+    .list { display: grid; gap: 0.45rem; }
+    .row { border: 1px solid #d3e7dd; border-radius: 8px; padding: 0.5rem 0.55rem; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .name { font-weight: 600; }
+    .meta { color: #59796f; font-size: 0.82rem; }
+    .pick { border: 1px solid #176d4f; border-radius: 8px; background: #176d4f; color: #fff; font: inherit; padding: 0.35rem 0.55rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <section class="panel">
+    <h1>CryptPad - Select File</h1>
+    <input id="filter" class="filter" type="text" placeholder="Filter files..." />
+    <div id="rows" class="list"></div>
+  </section>
+
+  <script>
+    const filterInput = document.getElementById('filter');
+    const rows = document.getElementById('rows');
+
+    const files = [
+      { id: 'cp-001', name: 'Team-links.txt', type: 'txt', author: 'CryptPad Space', fileUrl: 'https://cryptpad/files/Team-links.txt', fileContent: 'Shared team links from CryptPad.' },
+      { id: 'cp-002', name: 'Budget-forecast.xlsx', type: 'xlsx', author: 'CryptPad Space', fileUrl: 'https://cryptpad/files/Budget-forecast.xlsx', fileContent: 'Spreadsheet snapshot exported from CryptPad sheets.' },
+      { id: 'cp-003', name: 'Shared-memo.pdf', type: 'pdf', author: 'CryptPad Space', fileUrl: 'https://cryptpad/files/Shared-memo.pdf', fileContent: 'Shared memo exported as PDF.' }
+    ];
+
+    function render() {
+      const query = filterInput.value.trim().toLowerCase();
+      const shown = files.filter((file) => file.name.toLowerCase().includes(query));
+      rows.innerHTML = shown.map((file) => `
+        <div class="row">
+          <div>
+            <div class="name">${file.name}</div>
+            <div class="meta">${file.type.toUpperCase()} | ${file.author}</div>
+          </div>
+          <button type="button" class="pick" data-file-id="${file.id}">Select</button>
+        </div>
+      `).join('') || '<div class="meta">No file match.</div>';
+    }
+
+    function sendSelection(file) {
+      if (!window.opener) {
+        return;
+      }
+      const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
+      window.opener.postMessage({
+        type: 'appshare-selected-file',
+        sourceApp: 'CryptPad',
+        file,
+        fileUrl: file.fileUrl,
+        fileContent: file.fileContent
+      }, targetOrigin === 'null' ? '*' : targetOrigin);
+      window.close();
+    }
+
+    rows.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-file-id]');
+      if (!button) {
+        return;
+      }
+      const file = files.find((entry) => entry.id === button.dataset.fileId);
+      if (file) {
+        sendSelection(file);
+      }
+    });
+
+    filterInput.addEventListener('input', render);
+    render();
+  </script>
+</body>
+</html>

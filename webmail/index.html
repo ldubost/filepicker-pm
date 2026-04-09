@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Webmail</title>
+  <style>
+    :root {
+      --line: #cedbe9;
+      --ink: #1b2835;
+      --accent: #0f4b7a;
+    }
+
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 20% 0%, #ffffff 0%, #f4f8fe 48%, #e9f1fb 100%);
+      color: var(--ink);
+      padding: 1.25rem;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-bottom: 0.45rem;
+    }
+
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 0.85rem;
+      letter-spacing: 0.04em;
+    }
+
+    h1 { margin: 0; font-size: 1.25rem; }
+    p { margin: 0.2rem 0 0.8rem; color: #4e6277; }
+
+    .import-btn {
+      border: 1px solid #afc4d9;
+      border-radius: 8px;
+      background: #eef5fd;
+      color: #2e5376;
+      font: inherit;
+      font-weight: 700;
+      padding: 0.4rem 0.55rem;
+      cursor: pointer;
+      margin-top: 3rem;
+      line-height: 1;
+    }
+
+    .mail-card {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 10px;
+      padding: 0.85rem;
+      margin-bottom: 0.8rem;
+      display: grid;
+      gap: 0.7rem;
+    }
+
+    .field {
+      display: grid;
+      grid-template-columns: 70px 1fr;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.9rem;
+    }
+
+    .field label {
+      font-weight: 600;
+      color: #365069;
+    }
+
+    .field input, .field textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font: inherit;
+      padding: 0.5rem 0.6rem;
+      background: #fbfdff;
+      color: var(--ink);
+    }
+
+    .field textarea {
+      resize: vertical;
+      min-height: 70px;
+    }
+
+    .attachment {
+      border: 1px dashed #9fb8cf;
+      border-radius: 8px;
+      padding: 0.55rem 0.65rem;
+      background: #f4f9ff;
+      color: #315473;
+      font-size: 0.88rem;
+    }
+
+    .content-preview {
+      margin-top: 0.45rem;
+      display: block;
+      white-space: pre-wrap;
+      color: #274764;
+    }
+
+    .send-row {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .send-btn {
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      padding: 0.5rem 0.85rem;
+      cursor: pointer;
+    }
+
+    .picker {
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 32, 48, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 40;
+    }
+
+    .picker.visible { display: flex; }
+
+    .picker-dialog {
+      width: min(640px, 100%);
+      background: #fff;
+      border: 1px solid #c7d8ea;
+      border-radius: 10px;
+      padding: 0.9rem;
+      box-shadow: 0 14px 35px rgba(17, 32, 48, 0.23);
+    }
+
+    .picker-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .picker-head h2 {
+      margin: 0;
+      font-size: 1rem;
+      color: #264463;
+    }
+
+    .picker-close {
+      border: 1px solid #c9d7e7;
+      border-radius: 8px;
+      background: #f4f8fd;
+      color: #34577b;
+      font: inherit;
+      padding: 0.35rem 0.55rem;
+      cursor: pointer;
+    }
+
+    .source-apps,
+    .source-files {
+      display: grid;
+      gap: 0.45rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .source-app-btn,
+    .source-file-btn {
+      border: 1px solid #c3d5e8;
+      border-radius: 8px;
+      background: #fff;
+      color: #2b4c6f;
+      text-align: left;
+      font: inherit;
+      padding: 0.5rem 0.6rem;
+      cursor: pointer;
+    }
+
+    .source-app-btn.active,
+    .source-file-btn.active {
+      border-color: #0f4b7a;
+      background: #ebf4ff;
+      color: #173f61;
+    }
+
+    .picker-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .attach-selected-btn {
+      border: 1px solid #0f4b7a;
+      border-radius: 8px;
+      background: #0f4b7a;
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      padding: 0.45rem 0.7rem;
+      cursor: pointer;
+    }
+
+    .attach-selected-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    pre {
+      margin: 0;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 10px;
+      padding: 0.75rem;
+      min-height: 140px;
+      white-space: pre-wrap;
+      font-family: "IBM Plex Mono", "Cascadia Code", monospace;
+      font-size: 0.87rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">
+      <div class="logo">WM</div>
+      <h1>Webmail</h1>
+    </div>
+    <button type="button" class="import-btn" id="openSourcePicker" title="Import file">&#128206;</button>
+  </div>
+  <p>Webmail can import files from source apps supporting AppShare.</p>
+
+  <section class="mail-card">
+    <div class="field">
+      <label for="to">To</label>
+      <input id="to" type="text" value="team@example.org" />
+    </div>
+    <div class="field">
+      <label for="cc">CC</label>
+      <input id="cc" type="text" value="archive@example.org" />
+    </div>
+    <div class="field">
+      <label for="title">Title</label>
+      <input id="title" type="text" value="" placeholder="Imported file from source app" />
+    </div>
+    <div class="field">
+      <label for="desc">Desc</label>
+      <textarea id="desc" placeholder="Context for the imported file"></textarea>
+    </div>
+    <div class="attachment" id="attachmentInfo">Attachment: none</div>
+    <div class="send-row">
+      <button type="button" class="send-btn" id="sendMail">Send</button>
+    </div>
+  </section>
+
+  <section id="sourcePicker" class="picker" aria-hidden="true">
+    <div class="picker-dialog" role="dialog" aria-modal="true" aria-labelledby="sourcePickerTitle">
+      <div class="picker-head">
+        <h2 id="sourcePickerTitle">Get file from source apps</h2>
+        <button type="button" class="picker-close" id="closeSourcePicker">Close</button>
+      </div>
+      <div id="sourceAppList" class="source-apps"></div>
+      <div id="sourceFileList" class="source-files"></div>
+      <div class="picker-actions">
+        <button type="button" class="attach-selected-btn" id="attachSelectedFile" disabled>Import selected file</button>
+      </div>
+    </div>
+  </section>
+
+  <pre id="log"></pre>
+
+  <script src="/appshare/appshare-menu.js"></script>
+  <script src="/appshare/appshare-protocol.js"></script>
+  <script src="/appshare/appshare-popup-ui.js"></script>
+  <script src="/appshare/appshare-importpopup.js"></script>
+  <script>
+    const logEl = document.getElementById('log');
+    const toInput = document.getElementById('to');
+    const ccInput = document.getElementById('cc');
+    const titleInput = document.getElementById('title');
+    const descInput = document.getElementById('desc');
+    const attachmentInfo = document.getElementById('attachmentInfo');
+    const sendMail = document.getElementById('sendMail');
+    const openSourcePicker = document.getElementById('openSourcePicker');
+    const sourcePicker = document.getElementById('sourcePicker');
+    const closeSourcePicker = document.getElementById('closeSourcePicker');
+    const sourceAppList = document.getElementById('sourceAppList');
+    const sourceFileList = document.getElementById('sourceFileList');
+    const attachSelectedFile = document.getElementById('attachSelectedFile');
+
+    let currentShare = null;
+    let sourcePopup = null;
+    let sourceTargetApp = null;
+    let pendingSourceRequest = null;
+    let selectPopup = null;
+    let pendingImportSelection = null;
+    let requestCounter = 0;
+    let sourceApps = {};
+    let selectedSourceKey = null;
+    let selectedSourceFileId = null;
+
+    function log(message) {
+      logEl.textContent += message + '\n';
+    }
+
+    const protocol = createExchangeProtocol({
+      onRejectedOrigin(origin) {
+        log(`Ignored message from unexpected origin: ${origin}`);
+      }
+    });
+
+    initAppShareMenu({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json'
+    });
+
+    const importPopup = createImportPopup({
+      servicesUrl: './appshare-services.json',
+      currentAppUrl: './appshare.json',
+      sourceAppName: 'Webmail',
+      supportedInputFormats: ['Link', 'File'],
+      onLog(message) {
+        log(message);
+      },
+      onImport(selection) {
+        pendingImportSelection = selection;
+        selectPopup = window.open(selection.source.selectUrl, `${selection.source.appId}SelectWindow`, 'width=860,height=620');
+        if (!selectPopup) {
+          log('Popup was blocked. Allow popups and try again.');
+          return;
+        }
+        log(`Opened ${selection.source.name} selection screen.`);
+      }
+    });
+
+    function buildSharedArtifact(data) {
+      const file = data.file || {};
+      const format = data.shareFormat || 'Original File';
+      const baseUrl = data.fileUrl || file.fileUrl || 'n/a';
+      const baseContent = data.fileContent || file.fileContent || 'n/a';
+      return {
+        format,
+        name: file.name || 'unknown-file',
+        type: (file.type || 'bin').toUpperCase(),
+        url: baseUrl,
+        preview: baseContent
+      };
+    }
+
+    function nextRequestId() {
+      requestCounter += 1;
+      return `webmail-req-${requestCounter}`;
+    }
+
+    function applyIncomingShare(data, senderName) {
+      currentShare = buildSharedArtifact(data);
+      titleInput.value = `Please review: ${currentShare.name}`;
+      descInput.value = `Imported from ${senderName} (${currentShare.format}).`;
+      attachmentInfo.innerHTML = `Attachment: ${currentShare.name} (${currentShare.type})<br>Mode: ${currentShare.format}<br>URL: ${currentShare.url}<span class="content-preview">Preview: ${currentShare.preview}</span>`;
+    }
+
+    function normalizeBasePath(path) {
+      if (!path) {
+        return '/';
+      }
+      return path.endsWith('/') ? path : `${path}/`;
+    }
+
+    function resolveSourceUrl(app) {
+      const entry = app.shareEntry || 'share.html';
+      const path = normalizeBasePath(app.appPath || '/');
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        return `${path}${entry}`;
+      }
+
+      if (path.startsWith('/')) {
+        const localPorts = {
+          cryptpad: '7001',
+          webmail: '7002',
+          xwiki: '7003'
+        };
+        const mappedPort = localPorts[app.appId];
+        if (mappedPort) {
+          return `${globalThis.location.protocol}//${globalThis.location.hostname}:${mappedPort}/${entry}`;
+        }
+        return `${globalThis.location.origin}${path}${entry}`;
+      }
+
+      return `${path}${entry}`;
+    }
+
+    async function loadSources() {
+      try {
+        const response = await fetch('./appshare-services.json');
+        if (!response.ok) {
+          throw new Error('Cannot load appshare-services.json');
+        }
+
+        const services = await response.json();
+        const sourceList = (services || []).filter((service) => {
+          const roles = service.roles || [];
+          return roles.includes('source');
+        });
+
+        sourceApps = sourceList.reduce((acc, service) => {
+          acc[service.appId] = {
+            appId: service.appId,
+            name: service.name,
+            file: resolveSourceUrl(service),
+            files: (service.sourceItems || []).map((id) => ({ id, name: id }))
+          };
+          return acc;
+        }, {});
+
+        const firstKey = Object.keys(sourceApps)[0] || null;
+        selectedSourceKey = firstKey;
+        selectedSourceFileId = firstKey && sourceApps[firstKey].files[0] ? sourceApps[firstKey].files[0].id : null;
+      } catch (error) {
+        log(`Failed to load sources: ${error.message}`);
+      }
+    }
+
+    function requestFromSource(app, fileId) {
+      sourceTargetApp = app;
+      pendingSourceRequest = { requestId: nextRequestId(), query: { id: fileId } };
+      sourcePopup = window.open(app.file, `${app.name}SourceWindow`, 'width=780,height=560');
+
+      if (!sourcePopup) {
+        log('Popup was blocked. Allow popups and try again.');
+        return;
+      }
+
+      log(`Opened ${app.name}. Waiting for ready before requesting file...`);
+    }
+
+    function openPicker() {
+      sourcePicker.classList.add('visible');
+      sourcePicker.setAttribute('aria-hidden', 'false');
+    }
+
+    function closePicker() {
+      sourcePicker.classList.remove('visible');
+      sourcePicker.setAttribute('aria-hidden', 'true');
+    }
+
+    function renderSourceApps() {
+      const entries = Object.entries(sourceApps);
+      sourceAppList.innerHTML = entries.length
+        ? entries.map(([key, app]) => `
+          <button type="button" class="source-app-btn ${selectedSourceKey === key ? 'active' : ''}" data-source-app="${key}">${app.name}</button>
+        `).join('')
+        : '<div>No source app available.</div>';
+    }
+
+    function renderSourceFiles() {
+      const app = sourceApps[selectedSourceKey];
+      const files = app ? app.files : [];
+      sourceFileList.innerHTML = files.length
+        ? files.map((item) => `
+          <button type="button" class="source-file-btn ${selectedSourceFileId === item.id ? 'active' : ''}" data-source-file-id="${item.id}">${item.name}</button>
+        `).join('')
+        : '<div>No source file listed.</div>';
+      attachSelectedFile.disabled = !selectedSourceFileId;
+    }
+
+    protocol.receive('*', ({ data, source }) => {
+      if (data.type === 'appshare-selected-file') {
+        if (!selectPopup || source !== selectPopup) {
+          return;
+        }
+
+        applyIncomingShare({
+          file: data.file,
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent,
+          shareFormat: 'Original File',
+          destination: 'Webmail'
+        }, data.sourceApp || (pendingImportSelection ? pendingImportSelection.source.name : 'source app'));
+        log(`Selected file from ${data.sourceApp || 'source app'}: ${data.file && data.file.name ? data.file.name : 'unknown'}`);
+        return;
+      }
+
+      if (data.type === 'ready' && sourcePopup && source === sourcePopup && sourceTargetApp && pendingSourceRequest) {
+        const targetOrigin = sourceTargetApp.file.startsWith('http')
+          ? new URL(sourceTargetApp.file).origin
+          : protocol.getTargetOrigin(sourceTargetApp.file);
+        protocol.send(sourcePopup, 'file-request', {
+          requestId: pendingSourceRequest.requestId,
+          query: pendingSourceRequest.query,
+          requester: 'Webmail'
+        }, targetOrigin);
+        log(`Requested file from ${sourceTargetApp.name}.`);
+        return;
+      }
+
+      if (data.type === 'file-response') {
+        if (!sourcePopup || source !== sourcePopup) {
+          return;
+        }
+
+        applyIncomingShare({
+          file: data.file,
+          fileUrl: data.fileUrl,
+          fileContent: data.fileContent,
+          shareFormat: data.shareFormat || 'Original File',
+          destination: 'Webmail'
+        }, data.sourceApp || 'source app');
+        closePicker();
+        log(`Received file from ${data.sourceApp || 'source app'}: ${currentShare.name}`);
+        return;
+      }
+
+      if (data.type === 'file-not-found') {
+        if (!sourcePopup || source !== sourcePopup) {
+          return;
+        }
+        log(`Source app could not provide a file: ${data.status || 'not found'}`);
+      }
+    });
+
+    openSourcePicker.addEventListener('click', () => {
+      importPopup.open();
+    });
+
+    closeSourcePicker.addEventListener('click', () => {
+      closePicker();
+    });
+
+    sourcePicker.addEventListener('click', (event) => {
+      if (event.target === sourcePicker) {
+        closePicker();
+      }
+    });
+
+    sourceAppList.addEventListener('click', (event) => {
+      const appButton = event.target.closest('[data-source-app]');
+      if (!appButton) {
+        return;
+      }
+
+      selectedSourceKey = appButton.dataset.sourceApp;
+      const app = sourceApps[selectedSourceKey];
+      selectedSourceFileId = app && app.files.length ? app.files[0].id : null;
+      renderSourceApps();
+      renderSourceFiles();
+    });
+
+    sourceFileList.addEventListener('click', (event) => {
+      const fileButton = event.target.closest('[data-source-file-id]');
+      if (!fileButton) {
+        return;
+      }
+
+      selectedSourceFileId = fileButton.dataset.sourceFileId;
+      renderSourceFiles();
+    });
+
+    attachSelectedFile.addEventListener('click', () => {
+      const app = sourceApps[selectedSourceKey];
+      if (!app || !selectedSourceFileId) {
+        return;
+      }
+
+      requestFromSource(app, selectedSourceFileId);
+    });
+
+    sendMail.addEventListener('click', () => {
+      const attachmentLabel = currentShare ? currentShare.name : 'none';
+      log(`Prepared fake send -> To: ${toInput.value}, CC: ${ccInput.value}, Title: ${titleInput.value}, Attachment: ${attachmentLabel}`);
+    });
+
+    loadSources().then(() => {
+      renderSourceApps();
+      renderSourceFiles();
+    });
+  </script>
+</body>
+</html>

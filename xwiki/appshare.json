@@ -1,0 +1,67 @@
+{
+  "appId": "xwiki",
+  "name": "XWiki",
+  "protocol": "AppShare/1.0",
+  "appPath": "http://localhost:7003/",
+  "shareEntry": "share.html",
+  "roles": [
+    "receiver",
+    "source"
+  ],
+  "messages": {
+    "send": [
+      "ready",
+      "ack",
+      "file-response",
+      "file-not-found"
+    ],
+    "receive": [
+      "shared-message",
+      "file-request"
+    ]
+  },
+  "shareFormats": [
+    "Link",
+    "Original File",
+    "File as PDF"
+  ],
+  "acceptFormats": [
+    "Link",
+    "Original File",
+    "File as PDF"
+  ],
+  "receiverActions": {
+    "link": [
+      "Append to page"
+    ],
+    "txt": [
+      "Create page",
+      "Append to page",
+      "Replace Page",
+      "Attach to page"
+    ],
+    "other": [
+      "Attach to existing page",
+      "Append as viewer to existing page",
+      "Attach to new page",
+      "Append as viewer macro to new page"
+    ]
+  },
+  "sourceItems": [
+    "xwiki-001",
+    "xwiki-002"
+  ],
+  "sourceExportFormats": {
+    "link": [
+      "Link"
+    ],
+    "file": [
+      "Wiki Syntax",
+      "HTML",
+      "Original File",
+      "Export from PDF"
+    ]
+  },
+  "url": "http://localhost:7003",
+  "selectEntry": "select.html"
+}

@@ -1,0 +1,69 @@
+{
+  "appId": "cryptpad",
+  "name": "CryptPad",
+  "protocol": "AppShare/1.0",
+  "appPath": "http://localhost:7001/",
+  "shareEntry": "share.html",
+  "roles": [
+    "sender",
+    "receiver",
+    "source"
+  ],
+  "messages": {
+    "send": [
+      "shared-message",
+      "file-request",
+      "ack"
+    ],
+    "receive": [
+      "ready",
+      "shared-message",
+      "file-request",
+      "file-response",
+      "file-not-found",
+      "ack"
+    ]
+  },
+  "shareFormats": [
+    "Link",
+    "Original File",
+    "File as PDF"
+  ],
+  "outputFormats": [
+    "Link",
+    "Original File",
+    "File as PDF"
+  ],
+  "acceptFormats": [
+    "Link",
+    "Original File",
+    "File as PDF"
+  ],
+  "receiverActions": {
+    "link": [
+      "Create URL entry"
+    ],
+    "text": [
+      "Code Pad",
+      "File"
+    ],
+    "other": [
+      "Create attached file"
+    ]
+  },
+  "sourceExportFormats": {
+    "link": [
+      "Link"
+    ],
+    "file": [
+      "File"
+    ],
+    "text": [
+      "Code Pad",
+      "File"
+    ]
+  },
+  "notes": "CryptPad is the central AppShare hub in this demo.",
+  "url": "http://localhost:7001",
+  "selectEntry": "select.html"
+}
