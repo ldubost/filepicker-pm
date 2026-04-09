@@ -220,6 +220,14 @@
               selectedExportFormat = first && first.exportFormats[0] ? first.exportFormats[0] : null;
             }
 
+            const selectedEntry = compatibleSources.find((entry) => selectedSource && entry.source.appId === selectedSource.appId) || null;
+            const exportFormats = selectedEntry ? selectedEntry.exportFormats : [];
+            if (!selectedSource) {
+              selectedExportFormat = null;
+            } else if (!selectedExportFormat || !exportFormats.includes(selectedExportFormat)) {
+              selectedExportFormat = exportFormats[0] || null;
+            }
+
             ui.dialog.innerHTML = `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.65rem;">
                 <h2 style="margin:0;font:600 1.05rem 'IBM Plex Sans','Segoe UI',sans-serif;color:#1f2c2b;">AppShare Import</h2>
@@ -235,8 +243,8 @@
                 <div id="appShareImportSources" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.55rem;"></div>
               </div>
               <div style="margin-bottom:.8rem;">
-                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Export sources</strong>
-                <div id="appShareImportFiles" style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;"></div>
+                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Delivery</strong>
+                <div id="appShareImportDelivery" style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;color:#5d716f;font:400 .86rem 'IBM Plex Sans','Segoe UI',sans-serif;"></div>
               </div>
               <div style="display:flex;justify-content:flex-end;">
                 <button id="launchAppShareImport" type="button" style="border:1px solid #1f8f73;border-radius:8px;background:#1f8f73;color:#fff;padding:.38rem .65rem;cursor:pointer;" ${selectedSource && selectedExportFormat ? '' : 'disabled'}>Open selection</button>
@@ -264,7 +272,7 @@
                 btn.addEventListener('click', () => {
                   selectedImportFormat = format;
                   selectedSource = null;
-                  selectedFileId = null;
+                  selectedExportFormat = null;
                   render();
                 });
                 formatsHost.appendChild(btn);
@@ -297,30 +305,11 @@
               });
             }
 
-            const filesHost = ui.dialog.querySelector('#appShareImportFiles');
-            const selectedEntry = compatibleSources.find((entry) => selectedSource && entry.source.appId === selectedSource.appId);
-            const exportFormats = selectedEntry ? selectedEntry.exportFormats : [];
+            const filesHost = ui.dialog.querySelector('#appShareImportDelivery');
             if (!exportFormats.length) {
-              filesHost.innerHTML = '<div style="color:#6d7c7a;">No export source listed.</div>';
+              filesHost.innerHTML = '<div style="color:#6d7c7a;">Choose a source app first.</div>';
             } else {
-              filesHost.innerHTML = '';
-              exportFormats.forEach((exportFormat) => {
-                const btn = global.document.createElement('button');
-                btn.type = 'button';
-                btn.textContent = exportFormat;
-                btn.style.border = `1px solid ${exportFormat === selectedExportFormat ? '#1f8f73' : '#cfd9d7'}`;
-                btn.style.background = exportFormat === selectedExportFormat ? '#ebf9f2' : '#fff';
-                btn.style.color = '#2a4c47';
-                btn.style.borderRadius = '8px';
-                btn.style.padding = '.35rem .5rem';
-                btn.style.cursor = 'pointer';
-                btn.style.textAlign = 'left';
-                btn.addEventListener('click', () => {
-                  selectedExportFormat = exportFormat;
-                  render();
-                });
-                filesHost.appendChild(btn);
-              });
+              filesHost.textContent = `Source format: ${selectedExportFormat}`;
             }
 
             const importBtn = ui.dialog.querySelector('#launchAppShareImport');

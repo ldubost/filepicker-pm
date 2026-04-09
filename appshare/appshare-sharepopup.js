@@ -29,43 +29,6 @@
     return format;
   }
 
-  function formatToCapabilityKey(format) {
-    const normalized = toCanonicalFormat(format);
-    if (normalized === 'Link') {
-      return 'link';
-    }
-    if (normalized === 'Text') {
-      return 'text';
-    }
-    if (normalized === 'Original File' || normalized === 'File as PDF') {
-      return 'file';
-    }
-    return String(normalized || '').toLowerCase();
-  }
-
-  function resolveReceiverActions(manifest, capabilityKey) {
-    const actions = manifest.receiverActions || {};
-    if (!actions || typeof actions !== 'object') {
-      return [];
-    }
-
-    const candidates = [capabilityKey];
-    if (capabilityKey === 'text') {
-      candidates.push('txt');
-    }
-    if (capabilityKey === 'file') {
-      candidates.push('other');
-    }
-
-    for (const key of candidates) {
-      if (Array.isArray(actions[key]) && actions[key].length) {
-        return actions[key];
-      }
-    }
-
-    return [];
-  }
-
   function normalizePath(path) {
     if (!path) {
       return '';
@@ -204,6 +167,21 @@
       return false;
     }
 
+    function resolveTargetFormat(manifest, senderFormat) {
+      const receiverFormats = (manifest.acceptFormats || manifest.shareFormats || []).map(toCanonicalFormat);
+      const normalizedSender = toCanonicalFormat(senderFormat);
+
+      if (receiverFormats.includes(normalizedSender)) {
+        return normalizedSender;
+      }
+
+      if (normalizedSender === 'Text' && receiverFormats.includes('Original File')) {
+        return 'Original File';
+      }
+
+      return receiverFormats[0] || normalizedSender;
+    }
+
     function resolveShareUrl(serviceManifest) {
       const entry = serviceManifest.shareEntry || 'share.html';
       if (serviceManifest.appPath) {
@@ -270,6 +248,12 @@
 
           function render() {
             const compatibleTargets = state.targets.filter((target) => supportsFormat(target.manifest, selectedSenderFormat));
+            if (selectedTarget && !compatibleTargets.find((target) => target.path === selectedTarget.path)) {
+              selectedTarget = null;
+            }
+            const selectedTargetFormat = selectedTarget
+              ? resolveTargetFormat(selectedTarget.manifest, selectedSenderFormat)
+              : null;
 
             ui.dialog.innerHTML = `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.65rem;">
@@ -286,8 +270,11 @@
                 <div id="appShareTargets" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.55rem;"></div>
               </div>
               <div>
-                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Target capability</strong>
-                <div id="appShareTargetFormats" style="display:flex;gap:.45rem;flex-wrap:wrap;color:#5d716f;font:400 .86rem 'IBM Plex Sans','Segoe UI',sans-serif;">Choose a target app first.</div>
+                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Delivery</strong>
+                <div id="appShareTargetSelection" style="color:#5d716f;font:400 .86rem 'IBM Plex Sans','Segoe UI',sans-serif;">${selectedTarget ? `Destination: ${selectedTarget.manifest.name} (${prettyFormat(selectedTargetFormat)})` : 'Choose a target app first.'}</div>
+              </div>
+              <div style="margin-top:.9rem;display:flex;justify-content:flex-end;">
+                <button id="launchAppShareSend" type="button" style="border:1px solid #1f8f73;border-radius:8px;background:${selectedTarget ? '#1f8f73' : '#e2ece9'};color:${selectedTarget ? '#fff' : '#6b7e7b'};padding:.38rem .65rem;cursor:${selectedTarget ? 'pointer' : 'not-allowed'};" ${selectedTarget ? '' : 'disabled'}>Send</button>
               </div>
             `;
 
@@ -337,81 +324,23 @@
               });
             }
 
-            const targetFormatsHost = ui.dialog.querySelector('#appShareTargetFormats');
-            if (!selectedTarget) {
-              return;
-            }
-
-            const capabilityKey = formatToCapabilityKey(selectedSenderFormat);
-            const capabilityOptions = resolveReceiverActions(selectedTarget.manifest, capabilityKey);
-
-            if (capabilityOptions.length) {
-              targetFormatsHost.innerHTML = '';
-              capabilityOptions.forEach((capability) => {
-                const launch = global.document.createElement('button');
-                launch.type = 'button';
-                launch.textContent = capability;
-                launch.style.border = '1px solid #1f8f73';
-                launch.style.background = '#1f8f73';
-                launch.style.color = '#fff';
-                launch.style.borderRadius = '8px';
-                launch.style.padding = '.35rem .6rem';
-                launch.style.cursor = 'pointer';
-                launch.addEventListener('click', () => {
-                  ui.host.style.display = 'none';
-                  onLaunch({
-                    sourceFormat: selectedSenderFormat,
-                    targetFormat: selectedSenderFormat,
-                    targetCapability: capability,
-                    target: {
-                      path: selectedTarget.path,
-                      shareUrl: selectedTarget.shareUrl,
-                      name: selectedTarget.manifest.name,
-                      appId: selectedTarget.manifest.appId
-                    },
-                    file
-                  });
-                });
-                targetFormatsHost.appendChild(launch);
+            const sendButton = ui.dialog.querySelector('#launchAppShareSend');
+            sendButton.addEventListener('click', () => {
+              if (!selectedTarget || !selectedTargetFormat) {
+                return;
+              }
+              ui.host.style.display = 'none';
+              onLaunch({
+                sourceFormat: selectedSenderFormat,
+                targetFormat: selectedTargetFormat,
+                target: {
+                  path: selectedTarget.path,
+                  shareUrl: selectedTarget.shareUrl,
+                  name: selectedTarget.manifest.name,
+                  appId: selectedTarget.manifest.appId
+                },
+                file
               });
-              return;
-            }
-
-            const receiverFormats = (selectedTarget.manifest.acceptFormats || selectedTarget.manifest.shareFormats || []).map(toCanonicalFormat);
-            let targetFormats = receiverFormats.filter((format) => format === selectedSenderFormat);
-            if (selectedSenderFormat === 'Text' && !targetFormats.length && receiverFormats.includes('Original File')) {
-              targetFormats = ['Original File'];
-            }
-            targetFormatsHost.innerHTML = '';
-            if (!targetFormats.length) {
-              targetFormatsHost.textContent = 'No compatible target format for the selected receiver.';
-              return;
-            }
-            targetFormats.forEach((targetFormat) => {
-              const launch = global.document.createElement('button');
-              launch.type = 'button';
-              launch.textContent = prettyFormat(targetFormat);
-              launch.style.border = '1px solid #1f8f73';
-              launch.style.background = '#1f8f73';
-              launch.style.color = '#fff';
-              launch.style.borderRadius = '8px';
-              launch.style.padding = '.35rem .6rem';
-              launch.style.cursor = 'pointer';
-              launch.addEventListener('click', () => {
-                ui.host.style.display = 'none';
-                onLaunch({
-                  sourceFormat: selectedSenderFormat,
-                  targetFormat,
-                  target: {
-                    path: selectedTarget.path,
-                    shareUrl: selectedTarget.shareUrl,
-                    name: selectedTarget.manifest.name,
-                    appId: selectedTarget.manifest.appId
-                  },
-                  file
-                });
-              });
-              targetFormatsHost.appendChild(launch);
             });
           }
 
