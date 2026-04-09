@@ -321,7 +321,35 @@
       logEl.textContent += message + '\n';
     }
 
+    function logPayload(prefix, payload) {
+      log(prefix);
+      log(JSON.stringify(payload, null, 2));
+    }
+
+    function isTrustedAppOrigin(origin, expectedOrigin) {
+      if (origin === expectedOrigin) {
+        return true;
+      }
+
+      let parsedOrigin;
+      try {
+        parsedOrigin = new URL(origin);
+      } catch (_error) {
+        return false;
+      }
+
+      const allowedHosts = new Set(['localhost', '127.0.0.1', location.hostname]);
+      if (!allowedHosts.has(parsedOrigin.hostname)) {
+        return false;
+      }
+
+      return ['7001', '7002', '7003'].includes(parsedOrigin.port);
+    }
+
     const protocol = createExchangeProtocol({
+      originValidator(origin, expectedOrigin) {
+        return isTrustedAppOrigin(origin, expectedOrigin);
+      },
       onRejectedOrigin(origin) {
         log(`Ignored message from unexpected origin: ${origin}`);
       }
@@ -482,6 +510,12 @@
     }
 
     protocol.receive('*', ({ data, source }) => {
+      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
+      if (data && tracedTypes.has(data.type)) {
+        log(`Received ${data.type} payload:`);
+        log(JSON.stringify(data, null, 2));
+      }
+
       if (data.type === 'appshare-selected-file') {
         if (!selectPopup || source !== selectPopup) {
           return;
@@ -502,11 +536,13 @@
         const targetOrigin = sourceTargetApp.file.startsWith('http')
           ? new URL(sourceTargetApp.file).origin
           : protocol.getTargetOrigin(sourceTargetApp.file);
-        protocol.send(sourcePopup, 'file-request', {
+        const payload = {
           requestId: pendingSourceRequest.requestId,
           query: pendingSourceRequest.query,
           requester: 'Webmail'
-        }, targetOrigin);
+        };
+        logPayload(`Sending file-request to ${sourceTargetApp.name}:`, payload);
+        protocol.send(sourcePopup, 'file-request', payload, targetOrigin);
         log(`Requested file from ${sourceTargetApp.name}.`);
         return;
       }

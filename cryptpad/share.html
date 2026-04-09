@@ -144,6 +144,11 @@
       logEl.textContent += message + '\n';
     }
 
+    function logPayload(prefix, payload) {
+      log(prefix);
+      log(JSON.stringify(payload, null, 2));
+    }
+
     function renderFiles() {
       fileRows.innerHTML = files.map((file) => `
         <tr>
@@ -185,6 +190,12 @@
     });
 
     protocol.receive('*', ({ data, reply }) => {
+      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
+      if (data && tracedTypes.has(data.type)) {
+        log(`Received ${data.type} payload:`);
+        log(JSON.stringify(data, null, 2));
+      }
+
       if (data.type === 'shared-message') {
         const shared = data.file || {
           name: data.name,
@@ -195,7 +206,9 @@
         };
         const stored = upsertManagedFile(shared, data.sourceApp || 'External App');
         log(`CryptPad received file from ${data.sourceApp || 'external app'}: ${stored.name}`);
-        reply('ack', { status: `stored in CryptPad: ${stored.name}` });
+        const payload = { status: `stored in CryptPad: ${stored.name}` };
+        logPayload('Sending ack payload:', payload);
+        reply('ack', payload);
         return;
       }
 
@@ -210,14 +223,16 @@
         }
 
         if (!candidate) {
-          reply('file-not-found', {
+          const payload = {
             requestId: data.requestId || 'n/a',
             status: 'CryptPad has no file available'
-          });
+          };
+          logPayload('Sending file-not-found payload:', payload);
+          reply('file-not-found', payload);
           return;
         }
 
-        reply('file-response', {
+        const payload = {
           requestId: data.requestId || 'n/a',
           sourceApp: 'CryptPad',
           file: candidate,
@@ -225,7 +240,9 @@
           fileContent: candidate.fileContent,
           shareFormat: 'Original File',
           sentAt: new Date().toISOString()
-        });
+        };
+        logPayload('Sending file-response payload:', payload);
+        reply('file-response', payload);
         log(`CryptPad provided file to request ${data.requestId || 'n/a'}: ${candidate.name}`);
       }
     });
@@ -239,6 +256,8 @@
       }
 
       const targetOrigin = protocol.getOpenerTargetOrigin();
+      const payload = { type: 'ready' };
+      logPayload(`Sending ready payload (targetOrigin: ${targetOrigin}):`, payload);
       protocol.sendToOpener('ready', {}, targetOrigin);
       log(`Sent ready to opener (targetOrigin: ${targetOrigin}).`);
     });

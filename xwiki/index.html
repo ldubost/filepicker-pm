@@ -280,6 +280,9 @@
     const logEl = document.getElementById('log');
 
     const protocol = createExchangeProtocol({
+      originValidator(origin, expectedOrigin) {
+        return isTrustedAppOrigin(origin, expectedOrigin);
+      },
       onRejectedOrigin(origin) {
         log(`Ignored message from unexpected origin: ${origin}`);
       }
@@ -371,6 +374,31 @@
 
     function log(message) {
       logEl.textContent += message + '\n';
+    }
+
+    function logPayload(prefix, payload) {
+      log(prefix);
+      log(JSON.stringify(payload, null, 2));
+    }
+
+    function isTrustedAppOrigin(origin, expectedOrigin) {
+      if (origin === expectedOrigin) {
+        return true;
+      }
+
+      let parsedOrigin;
+      try {
+        parsedOrigin = new URL(origin);
+      } catch (_error) {
+        return false;
+      }
+
+      const allowedHosts = new Set(['localhost', '127.0.0.1', location.hostname]);
+      if (!allowedHosts.has(parsedOrigin.hostname)) {
+        return false;
+      }
+
+      return ['7001', '7002', '7003'].includes(parsedOrigin.port);
     }
 
     function normalizeBasePath(path) {
@@ -609,6 +637,12 @@
     });
 
     protocol.receive('*', ({ data, source }) => {
+      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
+      if (data && tracedTypes.has(data.type)) {
+        log(`Received ${data.type} payload:`);
+        log(JSON.stringify(data, null, 2));
+      }
+
       if (data.type === 'appshare-selected-file') {
         if (!selectPopupWindow || source !== selectPopupWindow) {
           return;
@@ -642,6 +676,7 @@
           const targetOrigin = pendingShareTarget.shareUrl.startsWith('http')
             ? new URL(pendingShareTarget.shareUrl).origin
             : protocol.getTargetOrigin(pendingShareTarget.shareUrl);
+          logPayload(`Sending shared-message to ${pendingShareTarget.name}:`, payload);
           protocol.send(sharePopupWindow, 'shared-message', payload, targetOrigin);
           log(`Sent ${pendingShareFile.name} to ${pendingShareTarget.name}.`);
           return;
@@ -651,11 +686,13 @@
           const targetOrigin = importSourceApp.file.startsWith('http')
             ? new URL(importSourceApp.file).origin
             : protocol.getTargetOrigin(importSourceApp.file);
-          protocol.send(importPopupWindow, 'file-request', {
+          const payload = {
             requestId: pendingImportRequest.requestId,
             query: pendingImportRequest.query,
             requester: 'XWiki'
-          }, targetOrigin);
+          };
+          logPayload(`Sending file-request to ${importSourceApp.name}:`, payload);
+          protocol.send(importPopupWindow, 'file-request', payload, targetOrigin);
           log(`Requested file from ${importSourceApp.name}.`);
           return;
         }

@@ -176,6 +176,11 @@
       logEl.textContent += message + '\n';
     }
 
+    function logPayload(prefix, payload) {
+      log(prefix);
+      log(JSON.stringify(payload, null, 2));
+    }
+
     const protocol = createExchangeProtocol({
       onRejectedOrigin(origin) {
         log(`Ignored message from unexpected origin: ${origin}`);
@@ -220,6 +225,12 @@
     }
 
     protocol.receive('*', ({ data, reply }) => {
+      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
+      if (data && tracedTypes.has(data.type)) {
+        log(`Received ${data.type} payload:`);
+        log(JSON.stringify(data, null, 2));
+      }
+
       if (data.type === 'shared-message') {
         currentShare = buildSharedArtifact(data);
 
@@ -231,7 +242,9 @@
         log(JSON.stringify(data, null, 2));
         log(`Applied sharing mode: ${currentShare.format}`);
 
-        reply('ack', { status: 'received in Webmail' });
+        const payload = { status: 'received in Webmail' };
+        logPayload('Sending ack payload:', payload);
+        reply('ack', payload);
         return;
       }
 
@@ -251,6 +264,8 @@
       }
 
       const targetOrigin = protocol.getOpenerTargetOrigin();
+      const payload = { type: 'ready' };
+      logPayload(`Sending ready payload (targetOrigin: ${targetOrigin}):`, payload);
       protocol.sendToOpener('ready', {}, targetOrigin);
       log(`Sent ready to CryptPad (targetOrigin: ${targetOrigin}).`);
     });

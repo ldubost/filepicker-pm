@@ -331,6 +331,11 @@
       logEl.textContent += message + '\n';
     }
 
+    function logPayload(prefix, payload) {
+      log(prefix);
+      log(JSON.stringify(payload, null, 2));
+    }
+
     const protocol = createExchangeProtocol({
       onRejectedOrigin(origin) {
         log(`Ignored message from unexpected origin: ${origin}`);
@@ -461,6 +466,11 @@
     }
 
     protocol.receive('*', ({ data, reply }) => {
+      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
+      if (data && tracedTypes.has(data.type)) {
+        log(`Received ${data.type} payload:`);
+        log(JSON.stringify(data, null, 2));
+      }
 
       if (data.type === 'shared-message') {
         currentShare = buildSharedArtifact(data);
@@ -476,7 +486,9 @@
         log(`File URL: ${currentShare.url}`);
         log(`File content: ${currentShare.content.slice(0, 140)}`);
 
-        reply('ack', { status: 'received in XWiki' });
+        const payload = { status: 'received in XWiki' };
+        logPayload('Sending ack payload:', payload);
+        reply('ack', payload);
         return;
       }
 
@@ -491,14 +503,16 @@
         }
 
         if (!candidate) {
-          reply('file-not-found', {
+          const payload = {
             requestId: data.requestId || 'n/a',
             status: 'No file available in XWiki source'
-          });
+          };
+          logPayload('Sending file-not-found payload:', payload);
+          reply('file-not-found', payload);
           return;
         }
 
-        reply('file-response', {
+        const payload = {
           requestId: data.requestId || 'n/a',
           sourceApp: 'XWiki',
           file: candidate,
@@ -506,7 +520,9 @@
           fileContent: candidate.fileContent,
           shareFormat: 'Original File',
           sentAt: new Date().toISOString()
-        });
+        };
+        logPayload('Sending file-response payload:', payload);
+        reply('file-response', payload);
         log(`Provided file to CryptPad: ${candidate.name}`);
         return;
       }
@@ -567,6 +583,8 @@
       }
 
       const targetOrigin = protocol.getOpenerTargetOrigin();
+      const payload = { type: 'ready' };
+      logPayload(`Sending ready payload (targetOrigin: ${targetOrigin}):`, payload);
       protocol.sendToOpener('ready', {}, targetOrigin);
       log(`Sent ready to CryptPad (targetOrigin: ${targetOrigin}).`);
     });
