@@ -1,5 +1,42 @@
 [
   {
+    "id": "cryptpad",
+    "name": "CryptPad",
+    "url": "http://localhost:3000/drive/",
+    "version": "2.0.0",
+    "capabilities": [
+      {
+        "action": "PICK",
+        "properties": {
+          "mimeTypes": [
+            "text/uri-list",
+            "text/plain",
+            "application/octet-stream",
+            "application/pdf"
+          ],
+          "sourceItems": [
+            "f-001",
+            "f-002",
+            "f-003"
+          ]
+        },
+        "path": "index.html#appshare:pick"
+      },
+      {
+        "action": "SAVE",
+        "properties": {
+          "mimeTypes": [
+            "text/uri-list",
+            "text/plain",
+            "application/octet-stream",
+            "application/pdf"
+          ]
+        },
+        "path": "index.html#appshare:save"
+      }
+    ]
+  },
+  {
     "id": "webmail",
     "name": "Webmail",
     "url": "http://localhost:7002",

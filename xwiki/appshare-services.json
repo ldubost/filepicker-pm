@@ -2,7 +2,7 @@
   {
     "id": "cryptpad",
     "name": "CryptPad",
-    "url": "http://localhost:7001",
+    "url": "http://localhost:3000/drive/",
     "version": "2.0.0",
     "capabilities": [
       {
@@ -20,7 +20,7 @@
             "f-003"
           ]
         },
-        "path": "select.html"
+        "path": "index.html#appshare:pick"
       },
       {
         "action": "SAVE",
@@ -32,7 +32,7 @@
             "application/pdf"
           ]
         },
-        "path": "share.html"
+        "path": "index.html#appshare:save"
       }
     ]
   },
