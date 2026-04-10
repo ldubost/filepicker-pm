@@ -18,17 +18,32 @@
 <body>
   <section class="panel">
     <h1>XWiki - Select Attachment</h1>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+      <button id="sendSelected" type="button" class="pick" style="display:none;">Send selected (0)</button>
+      <button id="cancelPick" type="button" class="pick" style="background:#fff;color:#8c5c1d;">Cancel</button>
+    </div>
     <div id="tree" class="tree"></div>
   </section>
 
   <script>
     const tree = document.getElementById('tree');
+    const sendSelected = document.getElementById('sendSelected');
+    const cancelPick = document.getElementById('cancelPick');
+    const params = new URLSearchParams(window.location.search);
+    const pickerConfig = {
+      clientUrl: params.get('clientUrl') || '',
+      id: params.get('id') || '',
+      types: new Set((params.get('type') || 'sharingUrl,downloadUrl,payload').split(',').map((item) => item.trim()).filter(Boolean)),
+      allowedMimeTypes: new Set((params.get('allowedMimeType') || '').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean)),
+      multiple: String(params.get('multiple') || 'false').toLowerCase() === 'true'
+    };
+    const selectedIds = new Set();
     const pages = [
       {
         title: 'Engineering.Release.Notes',
         attachments: [
           { id: 'xw-001', name: 'Architecture-notes.txt', type: 'txt', author: 'XWiki Space', fileUrl: 'https://xwiki/files/Architecture-notes.txt', fileContent: 'Architecture notes from XWiki.' },
-          { id: 'xw-002', name: 'Release-dashboard.pdf', type: 'pdf', author: 'XWiki Space', fileUrl: 'https://xwiki/files/Release-dashboard.pdf', fileContent: 'Release dashboard exported to PDF.' }
+          { id: 'xw-002', name: 'Release-dashboard.pdf', type: 'pdf', author: 'XWiki Space', fileUrl: './pdftest.pdf', fileContent: '', payloadBase64: '', sizeBytes: 0 }
         ]
       },
       {
@@ -39,34 +54,201 @@
       }
     ];
 
+    function bytesToBase64(bytes) {
+      let binary = '';
+      bytes.forEach((byte) => {
+        binary += String.fromCharCode(byte);
+      });
+      return btoa(binary);
+    }
+
+    async function loadPdfFixture() {
+      try {
+        const response = await fetch('./pdftest.pdf');
+        if (!response.ok) {
+          return;
+        }
+        const buffer = await response.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        const payloadBase64 = bytesToBase64(bytes);
+
+        pages.forEach((page) => {
+          page.attachments.forEach((file) => {
+            if (file.type === 'pdf' && file.name === 'Release-dashboard.pdf') {
+              file.payloadBase64 = payloadBase64;
+              file.sizeBytes = bytes.byteLength;
+              file.fileContent = '';
+            }
+          });
+        });
+      } catch (_error) {
+        // Keep fallback sample content when fixture cannot be loaded.
+      }
+      render();
+    }
+
+    function fileToMimeType(file) {
+      const ext = String(file && file.type || '').trim().toLowerCase();
+      if (ext === 'txt') {
+        return 'text/plain';
+      }
+      if (ext === 'pdf') {
+        return 'application/pdf';
+      }
+      if (ext === 'docx') {
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      }
+      if (ext === 'xlsx') {
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      }
+      return 'application/octet-stream';
+    }
+
+    function isAllowedByMimeType(file) {
+      if (!pickerConfig.allowedMimeTypes.size) {
+        return true;
+      }
+      const fileMimeType = fileToMimeType(file);
+      if (pickerConfig.allowedMimeTypes.has('application/octet-stream')) {
+        return true;
+      }
+      if (pickerConfig.allowedMimeTypes.has(fileMimeType)) {
+        return true;
+      }
+      const slashIndex = fileMimeType.indexOf('/');
+      if (slashIndex > 0) {
+        const wildcard = `${fileMimeType.slice(0, slashIndex)}/*`;
+        if (pickerConfig.allowedMimeTypes.has(wildcard)) {
+          return true;
+        }
+      }
+      return pickerConfig.allowedMimeTypes.has('*/*');
+    }
+
+    function serializeSelection(file) {
+      const resolvedUrl = resolveAbsoluteUrl(file.fileUrl);
+      const payload = {
+        name: file.name,
+        mimeType: fileToMimeType(file),
+        size: file.sizeBytes || new TextEncoder().encode(String(file.fileContent || '')).length
+      };
+      if (pickerConfig.types.has('sharingUrl')) {
+        payload.sharingUrl = resolvedUrl;
+      }
+      if (pickerConfig.types.has('downloadUrl')) {
+        payload.downloadUrl = resolvedUrl;
+      }
+      if (pickerConfig.types.has('payload')) {
+        payload.payload = file.payloadBase64 || encodeBase64Utf8(String(file.fileContent || ''));
+      }
+
+      return payload;
+    }
+
+    function encodeBase64Utf8(value) {
+      const bytes = new TextEncoder().encode(value);
+      let binary = '';
+      bytes.forEach((byte) => {
+        binary += String.fromCharCode(byte);
+      });
+      return btoa(binary);
+    }
+
+    function resolveAbsoluteUrl(url) {
+      try {
+        return new URL(String(url || ''), window.location.href).href;
+      } catch (_error) {
+        return String(url || '');
+      }
+    }
+
+    function getTargetOrigin() {
+      let targetOrigin = '*';
+      if (pickerConfig.clientUrl) {
+        try {
+          targetOrigin = new URL(pickerConfig.clientUrl).origin;
+        } catch (_error) {
+          targetOrigin = '*';
+        }
+      } else if (document.referrer) {
+        targetOrigin = new URL(document.referrer).origin;
+      }
+      return targetOrigin === 'null' ? '*' : targetOrigin;
+    }
+
+    function postStatus(message) {
+      if (!window.opener) {
+        return;
+      }
+      window.opener.postMessage(message, getTargetOrigin());
+    }
+
+    function selectedFiles() {
+      const picked = [];
+      pages.forEach((page) => {
+        page.attachments.forEach((file) => {
+          if (selectedIds.has(file.id) && isAllowedByMimeType(file)) {
+            picked.push(file);
+          }
+        });
+      });
+      return picked;
+    }
+
+    function updateSendButton() {
+      if (!pickerConfig.multiple) {
+        sendSelected.style.display = 'none';
+        return;
+      }
+      const count = selectedFiles().length;
+      sendSelected.style.display = 'inline-block';
+      sendSelected.textContent = `Send selected (${count})`;
+      sendSelected.disabled = count === 0;
+      sendSelected.style.opacity = count === 0 ? '0.6' : '1';
+      sendSelected.style.cursor = count === 0 ? 'not-allowed' : 'pointer';
+    }
+
     function render() {
       tree.innerHTML = pages.map((page) => `
         <div class="page">${page.title}</div>
-        ${page.attachments.map((file) => `
+        ${page.attachments.filter((file) => isAllowedByMimeType(file)).map((file) => `
           <div class="attach">
             <div>
               <div>${file.name}</div>
               <div class="meta">${file.type.toUpperCase()} | ${file.author}</div>
             </div>
-            <button type="button" class="pick" data-file-id="${file.id}">Select</button>
+            <button type="button" class="pick" data-file-id="${file.id}">${pickerConfig.multiple && selectedIds.has(file.id) ? 'Added' : (pickerConfig.multiple ? 'Add' : 'Select')}</button>
           </div>
         `).join('')}
       `).join('');
+      updateSendButton();
     }
 
-    function sendSelection(file) {
-      if (!window.opener) {
-        return;
-      }
-      const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
-      window.opener.postMessage({
-        type: 'appshare-selected-file',
-        sourceApp: 'XWiki',
-        file,
-        fileUrl: file.fileUrl,
-        fileContent: file.fileContent
-      }, targetOrigin === 'null' ? '*' : targetOrigin);
+    function sendSelection(files) {
+      const normalizedFiles = (Array.isArray(files) ? files : [files]).map((file) => serializeSelection(file));
+      postStatus({
+        status: 'done',
+        id: pickerConfig.id,
+        results: normalizedFiles
+      });
       window.close();
+    }
+
+    function sendCancel() {
+      postStatus({
+        status: 'done',
+        id: pickerConfig.id,
+        results: []
+      });
+      window.close();
+    }
+
+    function sendError(message) {
+      postStatus({
+        status: 'error',
+        id: pickerConfig.id,
+        message: String(message || 'Unknown picker error')
+      });
     }
 
     tree.addEventListener('click', (event) => {
@@ -82,11 +264,41 @@
         selected = page.attachments.find((item) => item.id === button.dataset.fileId) || null;
       });
       if (selected) {
-        sendSelection(selected);
+        if (!pickerConfig.multiple) {
+          try {
+            sendSelection(selected);
+          } catch (error) {
+            sendError(error && error.message ? error.message : error);
+          }
+          return;
+        }
+        if (selectedIds.has(selected.id)) {
+          selectedIds.delete(selected.id);
+        } else {
+          selectedIds.add(selected.id);
+        }
+        render();
       }
     });
 
+    sendSelected.addEventListener('click', () => {
+      const chosen = selectedFiles();
+      if (!chosen.length) {
+        return;
+      }
+      try {
+        sendSelection(chosen);
+      } catch (error) {
+        sendError(error && error.message ? error.message : error);
+      }
+    });
+
+    cancelPick.addEventListener('click', () => {
+      sendCancel();
+    });
+
     render();
+    loadPdfFixture();
   </script>
 </body>
 </html>

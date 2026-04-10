@@ -241,7 +241,9 @@
     <section class="controls">
       <input id="uploadInput" type="file" hidden />
       <button type="button" class="upload-btn" id="uploadButton">Upload</button>
-      <button type="button" class="import-btn" id="importButton" title="Import from source">&#128206;</button>
+      <button type="button" class="import-btn" id="importButton" title="Import from source (popup)">&#128206;</button>
+      <button type="button" class="import-btn" id="importButtonTab" title="Import from source (tab)">Tab</button>
+      <button type="button" class="import-btn" id="importButtonIframe" title="Import from source (iframe)">Iframe</button>
     </section>
 
     <section id="importPicker" class="import-picker" aria-hidden="true">
@@ -272,6 +274,8 @@
     const uploadInput = document.getElementById('uploadInput');
     const uploadButton = document.getElementById('uploadButton');
     const importButton = document.getElementById('importButton');
+    const importButtonTab = document.getElementById('importButtonTab');
+    const importButtonIframe = document.getElementById('importButtonIframe');
     const importPicker = document.getElementById('importPicker');
     const closeImport = document.getElementById('closeImport');
     const sourceAppList = document.getElementById('sourceAppList');
@@ -289,12 +293,12 @@
     });
 
     initAppShareMenu({
-      servicesUrl: './appshare-services.json',
+      friendsUrl: './appshare-friends.json',
       currentAppUrl: './appshare.json'
     });
 
     const sharePopup = createSharePopup({
-      servicesUrl: './appshare-services.json',
+      friendsUrl: './appshare-friends.json',
       currentAppUrl: './appshare.json',
       sourceAppName: 'XWiki',
       outputFormats: ['Link', 'Original File', 'File as PDF'],
@@ -320,7 +324,7 @@
     });
 
     const importPopup = createImportPopup({
-      servicesUrl: './appshare-services.json',
+      friendsUrl: './appshare-friends.json',
       currentAppUrl: './appshare.json',
       sourceAppName: 'XWiki',
       supportedInputFormats: ['File', 'Text'],
@@ -329,11 +333,12 @@
       },
       onImport(selection) {
         pendingImportSelection = selection;
-        selectPopupWindow = window.open(selection.source.selectUrl, `${selection.source.id}SelectWindow`, 'width=860,height=620');
+        selectPopupWindow = openPickerWindow(selection);
         if (!selectPopupWindow) {
           log('Popup was blocked. Allow popups and try again.');
+          closePickerFrame();
         } else {
-          log(`Opened ${selection.source.name} selection screen.`);
+          log(`Opened ${selection.source.name} selection screen (${selection.picker.mode}).`);
         }
       }
     });
@@ -365,12 +370,102 @@
     let requestCounter = 0;
     let selectPopupWindow = null;
     let pendingImportSelection = null;
+    let selectPickerFrame = null;
     let importPopupWindow = null;
     let importSourceApp = null;
     let pendingImportRequest = null;
     let sharePopupWindow = null;
     let pendingShareTarget = null;
     let pendingShareFile = null;
+
+    function openPickerWindow(selection) {
+      const mode = selection && selection.picker && selection.picker.mode ? selection.picker.mode : 'open';
+      if (mode === 'iframe') {
+        if (selectPickerFrame && selectPickerFrame.parentNode) {
+          selectPickerFrame.parentNode.remove();
+        }
+        const host = document.createElement('div');
+        host.style.position = 'fixed';
+        host.style.inset = '0';
+        host.style.zIndex = '1002';
+        host.style.background = 'rgba(22, 31, 30, 0.5)';
+        host.style.display = 'grid';
+        host.style.placeItems = 'center';
+        const frame = document.createElement('iframe');
+        frame.src = selection.source.selectUrl;
+        frame.style.width = 'min(980px, 94vw)';
+        frame.style.height = 'min(720px, 88vh)';
+        frame.style.border = '1px solid #d9cfbe';
+        frame.style.borderRadius = '12px';
+        frame.style.background = '#fff';
+        host.appendChild(frame);
+        document.body.appendChild(host);
+        selectPickerFrame = frame;
+        return frame.contentWindow;
+      }
+
+      if (mode === 'tab') {
+        return window.open(selection.source.selectUrl, '_blank');
+      }
+
+      return window.open(selection.source.selectUrl, `${selection.source.id}SelectWindow`, 'width=860,height=620');
+    }
+
+    function closePickerFrame() {
+      if (selectPickerFrame && selectPickerFrame.parentNode) {
+        const host = selectPickerFrame.parentNode;
+        host.remove();
+      }
+      selectPickerFrame = null;
+    }
+
+    function closeActivePicker() {
+      const mode = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.mode;
+      if (mode === 'iframe') {
+        closePickerFrame();
+      } else if (selectPopupWindow && !selectPopupWindow.closed) {
+        try {
+          selectPopupWindow.close();
+        } catch (_error) {
+          // Best effort close.
+        }
+      }
+      selectPopupWindow = null;
+      pendingImportSelection = null;
+    }
+
+    function mimeTypeToExt(mimeType) {
+      const normalized = String(mimeType || '').toLowerCase();
+      if (normalized === 'text/plain') {
+        return 'txt';
+      }
+      if (normalized === 'application/pdf') {
+        return 'pdf';
+      }
+      if (normalized === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+        return 'docx';
+      }
+      if (normalized === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+        return 'xlsx';
+      }
+      return 'bin';
+    }
+
+    function decodeBase64Payload(value) {
+      if (typeof value !== 'string' || !value) {
+        return '';
+      }
+      try {
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new TextDecoder().decode(bytes);
+      } catch (_error) {
+        return value;
+      }
+    }
 
     function log(message) {
       logEl.textContent += message + '\n';
@@ -386,19 +481,12 @@
         return true;
       }
 
-      let parsedOrigin;
       try {
-        parsedOrigin = new URL(origin);
+        const parsedOrigin = new URL(origin);
+        return parsedOrigin.protocol === 'http:' || parsedOrigin.protocol === 'https:';
       } catch (_error) {
         return false;
       }
-
-      const allowedHosts = new Set(['localhost', '127.0.0.1', location.hostname]);
-      if (!allowedHosts.has(parsedOrigin.hostname)) {
-        return false;
-      }
-
-      return ['7001', '7002', '7003'].includes(parsedOrigin.port);
     }
 
     function normalizeBasePath(path) {
@@ -408,6 +496,30 @@
       return path.endsWith('/') ? path : `${path}/`;
     }
 
+    function resolveUrl(base, entry) {
+      const rawEntry = String(entry || '').trim();
+      if (!rawEntry) {
+        return '';
+      }
+
+      try {
+        return new URL(rawEntry).href;
+      } catch (_error) {
+        // Relative URL, continue.
+      }
+
+      if (!base) {
+        return rawEntry;
+      }
+
+      try {
+        return new URL(rawEntry, normalizeBasePath(base)).href;
+      } catch (_error) {
+        const normalizedBase = normalizeBasePath(base);
+        return `${normalizedBase}${rawEntry.replace(/^\/+/, '')}`;
+      }
+    }
+
     function getCapability(manifest, action) {
       const capabilities = Array.isArray(manifest && manifest.capabilities) ? manifest.capabilities : [];
       return capabilities.find((capability) => String(capability && capability.action || '').toUpperCase() === action) || null;
@@ -415,12 +527,43 @@
 
     function resolveAppUrl(app) {
       const saveCapability = getCapability(app, 'SAVE');
-      const entry = String(saveCapability && saveCapability.path || 'share.html').replace(/^\/+/, '');
-      const basePath = normalizeBasePath(app.url || '');
-      if (!basePath) {
-        return entry;
+      const entry = String(saveCapability && saveCapability.path || 'share.html');
+      return resolveUrl(app.url || '', entry);
+    }
+
+    function resolveManifestUrl(entry) {
+      const raw = String(entry || '').trim();
+      if (!raw) {
+        return '';
       }
-      return `${basePath}${entry}`;
+      if (/\.json(?:[?#]|$)/i.test(raw)) {
+        return raw;
+      }
+      const base = raw.endsWith('/') ? raw : `${raw}/`;
+      return `${base}appshare.json`;
+    }
+
+    async function loadSourceManifests() {
+      const response = await fetch('./appshare-friends.json');
+      if (!response.ok) {
+        throw new Error('Cannot load appshare-friends.json');
+      }
+
+      const friends = await response.json();
+      const urls = Array.isArray(friends) ? friends.map(resolveManifestUrl).filter(Boolean) : [];
+      const manifests = await Promise.all(urls.map(async (url) => {
+        try {
+          const manifestResponse = await fetch(url);
+          if (!manifestResponse.ok) {
+            return null;
+          }
+          return await manifestResponse.json();
+        } catch (_error) {
+          return null;
+        }
+      }));
+
+      return manifests.filter(Boolean);
     }
 
     function nextRequestId() {
@@ -496,11 +639,7 @@
 
     async function loadSources() {
       try {
-        const response = await fetch('./appshare-services.json');
-        if (!response.ok) {
-          throw new Error('Cannot load appshare-services.json');
-        }
-        const services = await response.json();
+        const services = await loadSourceManifests();
         const sourceList = (services || []).filter((service) => !!getCapability(service, 'PICK'));
 
         sourceApps = sourceList.reduce((acc, service) => {
@@ -579,7 +718,15 @@
     });
 
     importButton.addEventListener('click', () => {
-      importPopup.open();
+      importPopup.open({ mode: 'open' });
+    });
+
+    importButtonTab.addEventListener('click', () => {
+      importPopup.open({ mode: 'tab' });
+    });
+
+    importButtonIframe.addEventListener('click', () => {
+      importPopup.open({ mode: 'iframe' });
     });
 
     closeImport.addEventListener('click', () => {
@@ -632,26 +779,62 @@
     });
 
     protocol.receive('*', ({ data, source }) => {
-      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
+      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'shared-message', 'file-request']);
       if (data && tracedTypes.has(data.type)) {
         log(`Received ${data.type} payload:`);
         log(JSON.stringify(data, null, 2));
       }
 
-      if (data.type === 'appshare-selected-file') {
+      if (data.status === 'done') {
         if (!selectPopupWindow || source !== selectPopupWindow) {
           return;
         }
+        log('Received PICK callback payload:');
+        log(JSON.stringify(data, null, 2));
 
-        const imported = data.file || {
-          name: 'imported-file',
-          type: 'txt',
-          author: data.sourceApp || 'Source App',
-          fileUrl: data.fileUrl,
-          fileContent: data.fileContent
-        };
-        const stored = upsertAttachment(imported, data.sourceApp || 'Source App');
-        log(`Imported file from ${data.sourceApp || (pendingImportSelection ? pendingImportSelection.source.name : 'source')}: ${stored.name}`);
+        const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
+        if (expectedPickerId && data.id && expectedPickerId !== data.id) {
+          log(`Ignored picker response with mismatched id ${data.id}.`);
+          return;
+        }
+
+        const incomingFiles = Array.isArray(data.results) ? data.results : [];
+        if (!incomingFiles.length) {
+          log('Picker cancelled or returned no file.');
+          closeActivePicker();
+          return;
+        }
+
+        const importedNames = [];
+        incomingFiles.forEach((entry) => {
+          const imported = {
+            name: entry && entry.name ? entry.name : 'imported-file',
+            type: mimeTypeToExt(entry && entry.mimeType),
+            author: pendingImportSelection && pendingImportSelection.source ? pendingImportSelection.source.name : 'Source App',
+            fileUrl: (entry && (entry.sharingUrl || entry.downloadUrl)) || 'n/a',
+            fileContent: decodeBase64Payload(entry && entry.payload)
+          };
+          const stored = upsertAttachment(imported, imported.author);
+          importedNames.push(stored.name);
+        });
+        log(`Imported ${importedNames.length} file(s) from ${pendingImportSelection ? pendingImportSelection.source.name : 'source'}: ${importedNames.join(', ')}`);
+        closeActivePicker();
+        return;
+      }
+
+      if (data.status === 'error') {
+        if (!selectPopupWindow || source !== selectPopupWindow) {
+          return;
+        }
+        log('Received PICK callback payload:');
+        log(JSON.stringify(data, null, 2));
+        const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
+        if (expectedPickerId && data.id && expectedPickerId !== data.id) {
+          log(`Ignored picker error with mismatched id ${data.id}.`);
+          return;
+        }
+        log(`Picker error: ${data.message || 'unknown error'}`);
+        closeActivePicker();
         return;
       }
 

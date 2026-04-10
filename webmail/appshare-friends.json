@@ -1,0 +1,7 @@
+[
+  "http://localhost:3000/drive/appshare.json",
+  "http://10.4.0.13:7001/appshare.json",
+  "http://10.4.0.13:7002/appshare.json",
+  "http://10.4.0.13:7003/appshare.json",
+  "http://10.4.0.32:5000/.well-known/openburo-capabilities.json"
+]

@@ -84,8 +84,61 @@
     return path.endsWith('/') ? path : `${path}/`;
   }
 
+  function resolveUrl(base, entry) {
+    const rawEntry = String(entry || '').trim();
+    if (!rawEntry) {
+      return '';
+    }
+
+    try {
+      return new URL(rawEntry).href;
+    } catch (_error) {
+      // Relative URL, continue.
+    }
+
+    if (!base) {
+      return rawEntry;
+    }
+
+    try {
+      return new URL(rawEntry, normalizePath(base)).href;
+    } catch (_error) {
+      const normalizedBase = normalizePath(base);
+      return `${normalizedBase}${rawEntry.replace(/^\/+/, '')}`;
+    }
+  }
+
   function unique(values) {
     return values.filter((value, index, array) => array.indexOf(value) === index);
+  }
+
+  function appendQueryParams(url, query) {
+    const [basePart, hashPart] = String(url || '').split('#');
+    const pairs = Object.entries(query || {})
+      .filter((entry) => entry[1] !== undefined && entry[1] !== null && entry[1] !== '')
+      .map((entry) => `${encodeURIComponent(entry[0])}=${encodeURIComponent(String(entry[1]))}`);
+
+    if (!pairs.length) {
+      return url;
+    }
+
+    const joiner = basePart.includes('?') ? '&' : '?';
+    return `${basePart}${joiner}${pairs.join('&')}${hashPart ? `#${hashPart}` : ''}`;
+  }
+
+  function createPickerRequestId() {
+    return `picker-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
+  }
+
+  function importFormatToResponseTypes(format) {
+    const normalized = toCanonicalFormat(format);
+    if (normalized === 'Link') {
+      return ['sharingUrl'];
+    }
+    if (normalized === 'Text') {
+      return ['payload'];
+    }
+    return ['downloadUrl', 'payload'];
   }
 
   function createImportPopup(options) {
@@ -94,7 +147,8 @@
     const onImport = typeof config.onImport === 'function' ? config.onImport : function noop() {};
     const onLog = typeof config.onLog === 'function' ? config.onLog : function noop() {};
     const sourceAppName = config.sourceAppName || 'Current app';
-    const servicesUrl = config.servicesUrl || './appshare-services.json';
+    const defaultPickMode = normalizePickMode(config.pickMode) || 'open';
+    const friendsUrl = config.friendsUrl || './appshare-friends.json';
     const manifestUrl = config.currentAppUrl || './appshare.json';
     const state = {
       loaded: false,
@@ -110,6 +164,31 @@
         throw new Error(`Cannot load ${url}`);
       }
       return response.json();
+    }
+
+    function resolveManifestUrl(entry) {
+      const raw = String(entry || '').trim();
+      if (!raw) {
+        return '';
+      }
+      if (/\.json(?:[?#]|$)/i.test(raw)) {
+        return raw;
+      }
+      const base = raw.endsWith('/') ? raw : `${raw}/`;
+      return `${base}appshare.json`;
+    }
+
+    async function loadFriendManifests() {
+      const friends = await loadJson(friendsUrl);
+      const urls = Array.isArray(friends) ? friends.map(resolveManifestUrl).filter(Boolean) : [];
+      const loaded = await Promise.all(urls.map(async (url) => {
+        try {
+          return await loadJson(url);
+        } catch (_error) {
+          return null;
+        }
+      }));
+      return loaded.filter(Boolean);
     }
 
     function ensureOverlay() {
@@ -171,22 +250,15 @@
 
     function buildShareUrl(service) {
       const saveCapability = getCapability(service, 'SAVE');
-      const entry = String(saveCapability && saveCapability.path || 'share.html').replace(/^\/+/, '');
-      const base = normalizePath(service.url || '');
-      if (!base) {
-        return entry;
-      }
-      return `${base}${entry}`;
+      const entry = String(saveCapability && saveCapability.path || 'share.html');
+      return resolveUrl(service.url || '', entry);
     }
 
-    function buildSelectUrl(service) {
+    function buildSelectUrl(service, query) {
       const pickCapability = getCapability(service, 'PICK');
-      const entry = String(pickCapability && pickCapability.path || 'select.html').replace(/^\/+/, '');
-      const base = normalizePath(service.url || '');
-      if (!base) {
-        return entry;
-      }
-      return `${base}${entry}`;
+      const entry = String(pickCapability && pickCapability.path || 'select.html');
+      const resolved = resolveUrl(service.url || '', entry);
+      return appendQueryParams(resolved, query);
     }
 
     async function ensureLoaded() {
@@ -195,7 +267,7 @@
       }
 
       const currentManifest = await loadJson(manifestUrl);
-      const services = await loadJson(servicesUrl);
+      const services = await loadFriendManifests();
 
       const currentSaveCapability = getCapability(currentManifest, 'SAVE');
       const manifestFormats = unique(getMimeTypes(currentSaveCapability)
@@ -224,47 +296,35 @@
       return String(words[0] || '?').slice(0, 2).toUpperCase();
     }
 
-    function open() {
+    function normalizePickMode(value) {
+      const mode = String(value || '').trim().toLowerCase();
+      return ['open', 'tab', 'iframe'].includes(mode) ? mode : '';
+    }
+
+    function open(openOptions) {
+      const requestedMode = normalizePickMode(openOptions && openOptions.mode);
+      const activePickMode = requestedMode || defaultPickMode || 'open';
       ensureLoaded()
         .then(() => {
           const ui = ensureOverlay();
-          let selectedImportFormat = state.importFormats[0] || null;
           let selectedSource = null;
-          let selectedExportFormat = null;
 
           function render() {
-            const sourceCards = state.sources.map((source) => {
-              const exportFormats = selectedImportFormat
-                ? getSourceExportFormats(source, selectedImportFormat)
-                : [];
-              const isCompatible = exportFormats.length > 0 && !!getCapability(source, 'PICK');
-              return {
-                source,
-                exportFormats,
-                isCompatible
-              };
-            }).sort((a, b) => {
-              if (a.isCompatible === b.isCompatible) {
-                return String(a.source.name || '').localeCompare(String(b.source.name || ''));
-              }
-              return a.isCompatible ? -1 : 1;
-            });
+            const sourceCards = state.sources
+              .filter((source) => !!getCapability(source, 'PICK'))
+              .map((source) => {
+                const pickCapability = getCapability(source, 'PICK');
+                const mimeTypes = getMimeTypes(pickCapability);
+                return { source, mimeTypes };
+              })
+              .sort((a, b) => String(a.source.name || '').localeCompare(String(b.source.name || '')));
 
-            const compatibleSources = sourceCards.filter((item) => item.isCompatible);
-
-            if (!selectedSource || !compatibleSources.find((item) => item.source.id === selectedSource.id)) {
-              selectedSource = compatibleSources[0] ? compatibleSources[0].source : null;
-              const first = compatibleSources[0];
-              selectedExportFormat = first && first.exportFormats[0] ? first.exportFormats[0] : null;
+            if (!selectedSource || !sourceCards.find((item) => item.source.id === selectedSource.id)) {
+              selectedSource = sourceCards[0] ? sourceCards[0].source : null;
             }
 
-            const selectedEntry = compatibleSources.find((entry) => selectedSource && entry.source.id === selectedSource.id) || null;
-            const exportFormats = selectedEntry ? selectedEntry.exportFormats : [];
-            if (!selectedSource) {
-              selectedExportFormat = null;
-            } else if (!selectedExportFormat || !exportFormats.includes(selectedExportFormat)) {
-              selectedExportFormat = exportFormats[0] || null;
-            }
+            const selectedEntry = sourceCards.find((entry) => selectedSource && entry.source.id === selectedSource.id) || null;
+            const selectedMimeTypes = selectedEntry ? selectedEntry.mimeTypes : [];
 
             ui.dialog.innerHTML = `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.65rem;">
@@ -273,19 +333,15 @@
               </div>
               <p style="margin:.2rem 0 .7rem;color:#4e6562;font:400 .9rem 'IBM Plex Sans','Segoe UI',sans-serif;">Import into ${sourceAppName} from AppShare sources.</p>
               <div style="margin-bottom:.8rem;">
-                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Supported import formats</strong>
-                <div id="appShareImportFormats" style="display:flex;gap:.45rem;flex-wrap:wrap;"></div>
-              </div>
-              <div style="margin-bottom:.8rem;">
                 <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Source apps</strong>
                 <div id="appShareImportSources" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.55rem;"></div>
               </div>
               <div style="margin-bottom:.8rem;">
-                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Delivery</strong>
+                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Allowed Mime Types</strong>
                 <div id="appShareImportDelivery" style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;color:#5d716f;font:400 .86rem 'IBM Plex Sans','Segoe UI',sans-serif;"></div>
               </div>
               <div style="display:flex;justify-content:flex-end;">
-                <button id="launchAppShareImport" type="button" style="border:1px solid #1f8f73;border-radius:8px;background:#1f8f73;color:#fff;padding:.38rem .65rem;cursor:pointer;" ${selectedSource && selectedExportFormat ? '' : 'disabled'}>Open selection</button>
+                <button id="launchAppShareImport" type="button" style="border:1px solid #1f8f73;border-radius:8px;background:#1f8f73;color:#fff;padding:.38rem .65rem;cursor:pointer;" ${selectedSource ? '' : 'disabled'}>Open selection</button>
               </div>
             `;
 
@@ -293,35 +349,11 @@
               ui.host.style.display = 'none';
             });
 
-            const formatsHost = ui.dialog.querySelector('#appShareImportFormats');
-            if (!state.importFormats.length) {
-              formatsHost.textContent = 'No supported import format from current app manifest.';
-            } else {
-              state.importFormats.forEach((format) => {
-                const btn = global.document.createElement('button');
-                btn.type = 'button';
-                btn.textContent = prettyFormat(format);
-                btn.style.border = `1px solid ${format === selectedImportFormat ? '#0d6f72' : '#c6d5d2'}`;
-                btn.style.background = format === selectedImportFormat ? '#0d6f72' : '#fff';
-                btn.style.color = format === selectedImportFormat ? '#fff' : '#2a4643';
-                btn.style.borderRadius = '8px';
-                btn.style.padding = '.35rem .6rem';
-                btn.style.cursor = 'pointer';
-                btn.addEventListener('click', () => {
-                  selectedImportFormat = format;
-                  selectedSource = null;
-                  selectedExportFormat = null;
-                  render();
-                });
-                formatsHost.appendChild(btn);
-              });
-            }
-
             const sourcesHost = ui.dialog.querySelector('#appShareImportSources');
-            if (!compatibleSources.length) {
-              sourcesHost.innerHTML = '<div style="color:#6d7c7a;">No source app supports this import format.</div>';
+            if (!sourceCards.length) {
+              sourcesHost.innerHTML = '<div style="color:#6d7c7a;">No source app exposes PICK capability.</div>';
             } else {
-              compatibleSources.forEach((entry) => {
+              sourceCards.forEach((entry) => {
                 const source = entry.source;
                 const card = global.document.createElement('button');
                 card.type = 'button';
@@ -335,8 +367,6 @@
                 card.innerHTML = `<span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:#2c6f6c;color:#fff;font:700 .67rem 'IBM Plex Sans','Segoe UI',sans-serif;letter-spacing:.03em;margin-right:.4rem;vertical-align:middle;">${icon}</span><strong style="color:#21403d;vertical-align:middle;">${source.name}</strong><small style="display:block;color:#5c726f;margin-top:.25rem;">${source.url || source.id}</small>`;
                 card.addEventListener('click', () => {
                   selectedSource = source;
-                  const match = compatibleSources.find((item) => item.source.id === source.id);
-                  selectedExportFormat = match && match.exportFormats[0] ? match.exportFormats[0] : null;
                   render();
                 });
                 sourcesHost.appendChild(card);
@@ -344,25 +374,45 @@
             }
 
             const filesHost = ui.dialog.querySelector('#appShareImportDelivery');
-            if (!exportFormats.length) {
+            if (!selectedMimeTypes.length) {
               filesHost.innerHTML = '<div style="color:#6d7c7a;">Choose a source app first.</div>';
             } else {
-              filesHost.textContent = `Source format: ${selectedExportFormat}`;
+              filesHost.textContent = selectedMimeTypes.join(', ');
             }
 
             ui.dialog.querySelector('#launchAppShareImport').addEventListener('click', () => {
-              if (!selectedSource || !selectedExportFormat || !selectedImportFormat) {
+              if (!selectedSource) {
                 return;
               }
+              const pickerRequestId = createPickerRequestId();
+              const responseTypes = ['sharingUrl', 'downloadUrl', 'payload'];
+              const allowedMimeType = selectedMimeTypes.join(',');
+              const pickerOptions = {
+                clientUrl: global.location && global.location.href ? global.location.href : '',
+                id: pickerRequestId,
+                type: responseTypes.join(','),
+                allowedMimeType,
+                multiple: false,
+                mode: activePickMode
+              };
+
               ui.host.style.display = 'none';
               onImport({
-                importFormat: selectedImportFormat,
-                exportFormat: selectedExportFormat,
+                importFormat: 'Any',
+                exportFormat: 'Any',
+                picker: {
+                  id: pickerRequestId,
+                  clientUrl: pickerOptions.clientUrl,
+                  types: responseTypes,
+                  allowedMimeType: selectedMimeTypes,
+                  multiple: false,
+                  mode: pickerOptions.mode
+                },
                 source: {
                   id: selectedSource.id,
                   name: selectedSource.name,
                   shareUrl: buildShareUrl(selectedSource),
-                  selectUrl: buildSelectUrl(selectedSource),
+                  selectUrl: buildSelectUrl(selectedSource, pickerOptions),
                   url: selectedSource.url || ''
                 }
               });

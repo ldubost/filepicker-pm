@@ -20,7 +20,7 @@
             "f-003"
           ]
         },
-        "path": "index.html#appshare:pick"
+        "path": "select.html"
       },
       {
         "action": "SAVE",
@@ -39,7 +39,7 @@
   {
     "id": "xwiki",
     "name": "XWiki",
-    "url": "http://localhost:7003",
+    "url": "http://10.4.0.13:7003",
     "version": "2.0.0",
     "capabilities": [
       {

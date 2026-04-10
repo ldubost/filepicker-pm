@@ -25,6 +25,31 @@
     return response.json();
   }
 
+  function resolveManifestUrl(entry) {
+    const raw = String(entry || '').trim();
+    if (!raw) {
+      return '';
+    }
+    if (/\.json(?:[?#]|$)/i.test(raw)) {
+      return raw;
+    }
+    const base = raw.endsWith('/') ? raw : `${raw}/`;
+    return `${base}appshare.json`;
+  }
+
+  async function loadFriendManifests(friendsUrl) {
+    const friends = await loadJson(friendsUrl);
+    const urls = Array.isArray(friends) ? friends.map(resolveManifestUrl).filter(Boolean) : [];
+    const loaded = await Promise.all(urls.map(async (url) => {
+      try {
+        return await loadJson(url);
+      } catch (_error) {
+        return null;
+      }
+    }));
+    return loaded.filter(Boolean);
+  }
+
   function resolveHref(app, currentAppId) {
     if (getId(app) === currentAppId) {
       return '/';
@@ -145,11 +170,11 @@
 
   async function initAppShareMenu(options) {
     const settings = options || {};
-    const servicesUrl = settings.servicesUrl || './appshare-services.json';
+    const friendsUrl = settings.friendsUrl || './appshare-friends.json';
     const currentAppUrl = settings.currentAppUrl || './appshare.json';
 
     try {
-      const services = await loadJson(servicesUrl);
+      const services = await loadFriendManifests(friendsUrl);
       const current = await loadJson(currentAppUrl);
       renderMenu(current, services, settings);
     } catch (_error) {

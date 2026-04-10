@@ -70,6 +70,30 @@
     return path.endsWith('/') ? path : `${path}/`;
   }
 
+  function resolveUrl(base, entry) {
+    const rawEntry = String(entry || '').trim();
+    if (!rawEntry) {
+      return '';
+    }
+
+    try {
+      return new URL(rawEntry).href;
+    } catch (_error) {
+      // Relative URL, continue.
+    }
+
+    if (!base) {
+      return rawEntry;
+    }
+
+    try {
+      return new URL(rawEntry, normalizePath(base)).href;
+    } catch (_error) {
+      const normalizedBase = normalizePath(base);
+      return `${normalizedBase}${rawEntry.replace(/^\/+/, '')}`;
+    }
+  }
+
   function getCapability(manifest, action) {
     const capabilities = Array.isArray(manifest && manifest.capabilities) ? manifest.capabilities : [];
     return capabilities.find((capability) => String(capability && capability.action || '').toUpperCase() === action) || null;
@@ -90,7 +114,7 @@
       : (options || {});
     const onLaunch = typeof config.onLaunch === 'function' ? config.onLaunch : function noop() {};
     const onLog = typeof config.onLog === 'function' ? config.onLog : function noop() {};
-    const servicesUrl = config.servicesUrl || './appshare-services.json';
+    const friendsUrl = config.friendsUrl || './appshare-friends.json';
     const manifestUrl = config.currentAppUrl || './appshare.json';
     const state = {
       loaded: false,
@@ -188,6 +212,37 @@
       }
     }
 
+    function resolveManifestUrl(entry) {
+      const raw = String(entry || '').trim();
+      if (!raw) {
+        return '';
+      }
+      if (/\.json(?:[?#]|$)/i.test(raw)) {
+        return raw;
+      }
+      const base = raw.endsWith('/') ? raw : `${raw}/`;
+      return `${base}appshare.json`;
+    }
+
+    async function loadFriendManifests() {
+      let friends = [];
+      try {
+        friends = await loadJson(friendsUrl);
+      } catch (_error) {
+        friends = [];
+      }
+
+      const urls = Array.isArray(friends) ? friends.map(resolveManifestUrl).filter(Boolean) : [];
+      const loaded = await Promise.all(urls.map(async (url) => {
+        try {
+          return await loadJson(url);
+        } catch (_error) {
+          return null;
+        }
+      }));
+      return loaded.filter(Boolean);
+    }
+
     function ensureOverlay() {
       if (typeof global.createAppSharePopupShell === 'function') {
         const shell = global.createAppSharePopupShell('appshare-share');
@@ -234,12 +289,8 @@
 
     function resolveShareUrl(serviceManifest) {
       const saveCapability = getCapability(serviceManifest, 'SAVE');
-      const entry = String(saveCapability && saveCapability.path || 'share.html').replace(/^\/+/, '');
-      const base = normalizePath(serviceManifest && serviceManifest.url || '');
-      if (!base) {
-        return entry;
-      }
-      return `${base}${entry}`;
+      const entry = String(saveCapability && saveCapability.path || 'share.html');
+      return resolveUrl(serviceManifest && serviceManifest.url || '', entry);
     }
 
     async function ensureLoaded() {
@@ -247,12 +298,7 @@
         return;
       }
 
-      let serviceManifests = [];
-      try {
-        serviceManifests = await loadJson(servicesUrl);
-      } catch (_error) {
-        serviceManifests = [];
-      }
+      const serviceManifests = await loadFriendManifests();
 
       try {
         state.currentManifest = await loadJson(manifestUrl);

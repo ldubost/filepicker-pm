@@ -1,7 +1,7 @@
 {
   "id": "cryptpad",
   "name": "CryptPad",
-  "url": "http://localhost:7001",
+  "url": "http://10.4.0.13:7001",
   "version": "2.0.0",
   "capabilities": [
     {
