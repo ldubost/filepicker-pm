@@ -1,66 +1,45 @@
 (function attachSharePopup(global) {
-  function toCanonicalFormat(label) {
-    const raw = String(label || '').trim().toLowerCase();
-    if (raw === 'link') {
-      return 'Link';
-    }
-    if (raw === 'file' || raw === 'original file') {
-      return 'Original File';
-    }
-    if (raw === 'text' || raw === 'txt') {
-      return 'Text';
-    }
-    if (raw === 'pdf' || raw === 'file as pdf') {
-      return 'File as PDF';
-    }
-    return label;
+  function normalizePickMode(value) {
+    const mode = String(value || '').trim().toLowerCase();
+    return ['open', 'tab', 'iframe'].includes(mode) ? mode : '';
   }
 
-  function prettyFormat(format) {
-    if (format === 'Original File') {
-      return 'File';
-    }
-    if (format === 'Text') {
-      return 'TXT';
-    }
-    if (format === 'File as PDF') {
-      return 'PDF';
-    }
-    return format;
+  function createRequestId() {
+    return `share-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
   }
 
-  function formatToMimeType(format) {
-    const normalized = toCanonicalFormat(format);
-    if (normalized === 'Link') {
-      return 'text/uri-list';
+  function appendQueryParams(url, query) {
+    const [basePart, hashPart] = String(url || '').split('#');
+    const pairs = Object.entries(query || {})
+      .filter((entry) => entry[1] !== undefined && entry[1] !== null && entry[1] !== '')
+      .map((entry) => `${encodeURIComponent(entry[0])}=${encodeURIComponent(String(entry[1]))}`);
+
+    if (!pairs.length) {
+      return url;
     }
-    if (normalized === 'Text') {
+
+    const joiner = basePart.includes('?') ? '&' : '?';
+    return `${basePart}${joiner}${pairs.join('&')}${hashPart ? `#${hashPart}` : ''}`;
+  }
+
+  function fileToMimeType(file) {
+    if (file && file.mimeType) {
+      return String(file.mimeType).trim().toLowerCase();
+    }
+    const ext = String(file && file.type || '').trim().toLowerCase();
+    if (ext === 'txt') {
       return 'text/plain';
     }
-    if (normalized === 'File as PDF') {
+    if (ext === 'pdf') {
       return 'application/pdf';
     }
-    if (normalized === 'Original File') {
-      return 'application/octet-stream';
+    if (ext === 'docx') {
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
-    return '';
-  }
-
-  function mimeTypeToFormat(mimeType) {
-    const normalized = String(mimeType || '').trim().toLowerCase();
-    if (normalized === 'text/uri-list') {
-      return 'Link';
+    if (ext === 'xlsx') {
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     }
-    if (normalized === 'text/plain') {
-      return 'Text';
-    }
-    if (normalized === 'application/pdf') {
-      return 'File as PDF';
-    }
-    if (normalized === 'application/octet-stream') {
-      return 'Original File';
-    }
-    return '';
+    return 'application/octet-stream';
   }
 
   function normalizePath(path) {
@@ -116,6 +95,7 @@
     const onLog = typeof config.onLog === 'function' ? config.onLog : function noop() {};
     const friendsUrl = config.friendsUrl || './appshare-friends.json';
     const manifestUrl = config.currentAppUrl || './appshare.json';
+    const defaultShareMode = normalizePickMode(config.shareMode) || 'open';
     const state = {
       loaded: false,
       targets: [],
@@ -124,42 +104,27 @@
 
     let overlay = null;
 
-    function unique(values) {
-      return values.filter((value, index, array) => array.indexOf(value) === index);
-    }
-
-    function senderFormatsFromManifest(manifest) {
-      const pickCapability = getCapability(manifest, 'PICK');
-      const formats = getMimeTypes(pickCapability)
-        .map((mimeType) => mimeTypeToFormat(mimeType))
-        .filter(Boolean);
-      return unique(formats);
-    }
-
-    function receiverFormatsFromManifest(manifest) {
-      const saveCapability = getCapability(manifest, 'SAVE');
-      const formats = getMimeTypes(saveCapability)
-        .map((mimeType) => mimeTypeToFormat(mimeType))
-        .filter(Boolean);
-      return unique(formats);
-    }
-
-    function supportsFormat(manifest, format) {
-      const requiredMimeType = formatToMimeType(format);
-      if (!requiredMimeType) {
+    function supportsMimeType(manifest, mimeType) {
+      const supportedMimeTypes = getMimeTypes(getCapability(manifest, 'SAVE'));
+      if (!supportedMimeTypes.length) {
         return false;
       }
-      const supportedMimeTypes = getMimeTypes(getCapability(manifest, 'SAVE'));
-      return supportedMimeTypes.includes(requiredMimeType);
-    }
 
-    function resolveTargetFormat(manifest, senderFormat) {
-      if (supportsFormat(manifest, senderFormat)) {
-        return toCanonicalFormat(senderFormat);
+      if (supportedMimeTypes.includes('application/octet-stream') || supportedMimeTypes.includes('*/*')) {
+        return true;
       }
 
-      const fallback = receiverFormatsFromManifest(manifest)[0] || '';
-      return fallback || toCanonicalFormat(senderFormat);
+      if (supportedMimeTypes.includes(mimeType)) {
+        return true;
+      }
+
+      const slashIndex = mimeType.indexOf('/');
+      if (slashIndex > 0) {
+        const wildcard = `${mimeType.slice(0, slashIndex)}/*`;
+        return supportedMimeTypes.includes(wildcard);
+      }
+
+      return false;
     }
 
     function loadJsonViaXhr(url) {
@@ -287,10 +252,11 @@
       return overlay;
     }
 
-    function resolveShareUrl(serviceManifest) {
+    function resolveShareUrl(serviceManifest, query) {
       const saveCapability = getCapability(serviceManifest, 'SAVE');
       const entry = String(saveCapability && saveCapability.path || 'share.html');
-      return resolveUrl(serviceManifest && serviceManifest.url || '', entry);
+      const resolved = resolveUrl(serviceManifest && serviceManifest.url || '', entry);
+      return appendQueryParams(resolved, query);
     }
 
     async function ensureLoaded() {
@@ -331,44 +297,34 @@
 
     function open(context) {
       const file = (context && context.file) || null;
+      const fileMimeType = fileToMimeType(file);
+      const requestedMode = normalizePickMode(context && context.mode);
+      const mode = requestedMode || defaultShareMode || 'open';
       ensureLoaded()
         .then(() => {
           const ui = ensureOverlay();
-          const manifestFormats = senderFormatsFromManifest(state.currentManifest);
-          const providedFormats = (context && context.outputFormats) || config.outputFormats || [];
-          const senderFormats = unique((providedFormats.length ? providedFormats : manifestFormats)
-            .map((format) => toCanonicalFormat(format))
-            .filter((format) => formatToMimeType(format)));
           const sourceAppName = (context && context.sourceAppName) || config.sourceAppName || 'Current app';
-          let selectedSenderFormat = senderFormats[0] || 'Link';
           let selectedTarget = null;
 
           function render() {
-            const compatibleTargets = state.targets.filter((target) => supportsFormat(target.manifest, selectedSenderFormat));
+            const compatibleTargets = state.targets.filter((target) => supportsMimeType(target.manifest, fileMimeType));
             if (selectedTarget && !compatibleTargets.find((target) => target.id === selectedTarget.id)) {
               selectedTarget = null;
             }
-            const selectedTargetFormat = selectedTarget
-              ? resolveTargetFormat(selectedTarget.manifest, selectedSenderFormat)
-              : null;
 
             ui.dialog.innerHTML = `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.65rem;">
                 <h2 style="margin:0;font:600 1.05rem 'IBM Plex Sans','Segoe UI',sans-serif;color:#1f2c2b;">AppShare</h2>
                 <button id="closeAppSharePopup" type="button" style="border:1px solid #d0d7d6;border-radius:8px;background:#f3f6f5;color:#2d4a47;padding:.4rem .6rem;cursor:pointer;">Close</button>
               </div>
-              <p style="margin:.2rem 0 .7rem;color:#4e6562;font:400 .9rem 'IBM Plex Sans','Segoe UI',sans-serif;">${file ? `Selected file: ${file.name}` : 'Select destination app and format.'}</p>
-              <div style="margin-bottom:.8rem;">
-                <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Output format from ${sourceAppName}</strong>
-                <div id="appShareSourceFormats" style="display:flex;gap:.45rem;flex-wrap:wrap;"></div>
-              </div>
+              <p style="margin:.2rem 0 .7rem;color:#4e6562;font:400 .9rem 'IBM Plex Sans','Segoe UI',sans-serif;">${file ? `Selected file: ${file.name} (${fileMimeType})` : `Select destination app for ${sourceAppName}.`}</p>
               <div style="margin-bottom:.8rem;">
                 <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Target apps</strong>
                 <div id="appShareTargets" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.55rem;"></div>
               </div>
               <div>
                 <strong style="display:block;margin-bottom:.35rem;color:#284541;font:600 .88rem 'IBM Plex Sans','Segoe UI',sans-serif;">Delivery</strong>
-                <div id="appShareTargetSelection" style="color:#5d716f;font:400 .86rem 'IBM Plex Sans','Segoe UI',sans-serif;">${selectedTarget ? `Destination: ${selectedTarget.manifest.name} (${prettyFormat(selectedTargetFormat)})` : 'Choose a target app first.'}</div>
+                <div id="appShareTargetSelection" style="color:#5d716f;font:400 .86rem 'IBM Plex Sans','Segoe UI',sans-serif;">${selectedTarget ? `Destination: ${selectedTarget.manifest.name}` : 'Choose a target app first.'}</div>
               </div>
               <div style="margin-top:.9rem;display:flex;justify-content:flex-end;">
                 <button id="launchAppShareSend" type="button" style="border:1px solid #1f8f73;border-radius:8px;background:${selectedTarget ? '#1f8f73' : '#e2ece9'};color:${selectedTarget ? '#fff' : '#6b7e7b'};padding:.38rem .65rem;cursor:${selectedTarget ? 'pointer' : 'not-allowed'};" ${selectedTarget ? '' : 'disabled'}>Send</button>
@@ -379,28 +335,9 @@
               ui.host.style.display = 'none';
             });
 
-            const sourceHost = ui.dialog.querySelector('#appShareSourceFormats');
-            senderFormats.forEach((format) => {
-              const btn = global.document.createElement('button');
-              btn.type = 'button';
-              btn.textContent = prettyFormat(format);
-              btn.style.border = `1px solid ${format === selectedSenderFormat ? '#0d6f72' : '#c6d5d2'}`;
-              btn.style.background = format === selectedSenderFormat ? '#0d6f72' : '#fff';
-              btn.style.color = format === selectedSenderFormat ? '#fff' : '#2a4643';
-              btn.style.borderRadius = '8px';
-              btn.style.padding = '.35rem .6rem';
-              btn.style.cursor = 'pointer';
-              btn.addEventListener('click', () => {
-                selectedSenderFormat = format;
-                selectedTarget = null;
-                render();
-              });
-              sourceHost.appendChild(btn);
-            });
-
             const targetsHost = ui.dialog.querySelector('#appShareTargets');
             if (!compatibleTargets.length) {
-              targetsHost.innerHTML = '<div style="color:#6d7c7a;">No target app supports this output format.</div>';
+              targetsHost.innerHTML = '<div style="color:#6d7c7a;">No target app supports this file mime type.</div>';
             } else {
               compatibleTargets.forEach((target) => {
                 const card = global.document.createElement('button');
@@ -421,18 +358,31 @@
             }
 
             ui.dialog.querySelector('#launchAppShareSend').addEventListener('click', () => {
-              if (!selectedTarget || !selectedTargetFormat) {
+              if (!selectedTarget) {
                 return;
               }
+              const requestId = createRequestId();
+              const query = {
+                clientUrl: global.location && global.location.href ? global.location.href : '',
+                id: requestId,
+                type: 'sharingUrl,downloadUrl,payload',
+                allowedMimeType: fileMimeType,
+                multiple: false,
+                mode
+              };
+
               ui.host.style.display = 'none';
               onLaunch({
-                sourceFormat: selectedSenderFormat,
-                targetFormat: selectedTargetFormat,
                 target: {
                   path: selectedTarget.path,
-                  shareUrl: selectedTarget.shareUrl,
+                  shareUrl: resolveShareUrl(selectedTarget.manifest, query),
                   name: selectedTarget.manifest.name,
                   id: selectedTarget.id
+                },
+                share: {
+                  id: requestId,
+                  mode,
+                  mimeType: fileMimeType
                 },
                 file
               });

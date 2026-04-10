@@ -189,77 +189,139 @@
       }
     });
 
-    protocol.receive('*', ({ data, reply }) => {
-      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
-      if (data && tracedTypes.has(data.type)) {
-        log(`Received ${data.type} payload:`);
+    const params = new URLSearchParams(window.location.search);
+    const shareSession = {
+      clientUrl: params.get('clientUrl') || '',
+      id: params.get('id') || ''
+    };
+
+    function targetOriginFromClientUrl() {
+      if (!shareSession.clientUrl) {
+        return protocol.getOpenerTargetOrigin();
+      }
+      try {
+        return new URL(shareSession.clientUrl).origin;
+      } catch (_error) {
+        return protocol.getOpenerTargetOrigin();
+      }
+    }
+
+    function callbackWindow() {
+      if (window.opener && !window.opener.closed) {
+        return window.opener;
+      }
+      if (window.parent && window.parent !== window) {
+        return window.parent;
+      }
+      return null;
+    }
+
+    function sendStatus(message) {
+      const target = callbackWindow();
+      if (!target) {
+        return false;
+      }
+      return protocol.send(target, message, null, targetOriginFromClientUrl());
+    }
+
+    function closeAfterDoneSent() {
+      if (window.parent && window.parent !== window) {
+        return;
+      }
+      setTimeout(() => {
+        try {
+          window.close();
+        } catch (_error) {
+          // Best effort close for popup/tab mode.
+        }
+      }, 0);
+    }
+
+    function decodeBase64Payload(value) {
+      if (typeof value !== 'string' || !value) {
+        return '';
+      }
+      try {
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new TextDecoder().decode(bytes);
+      } catch (_error) {
+        return value;
+      }
+    }
+
+    function mimeTypeToExt(mimeType) {
+      const normalized = String(mimeType || '').toLowerCase();
+      if (normalized === 'text/plain') {
+        return 'txt';
+      }
+      if (normalized === 'application/pdf') {
+        return 'pdf';
+      }
+      if (normalized === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+        return 'docx';
+      }
+      if (normalized === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+        return 'xlsx';
+      }
+      return 'bin';
+    }
+
+    protocol.receive('*', ({ data, reply, source }) => {
+      if (data) {
+        log('Received postMessage payload:');
         log(JSON.stringify(data, null, 2));
       }
 
-      if (data.type === 'shared-message') {
-        const shared = data.file || {
-          name: data.name,
-          type: data.type,
-          author: data.sourceApp || 'External App',
-          fileUrl: data.fileUrl,
-          fileContent: data.fileContent
-        };
-        const stored = upsertManagedFile(shared, data.sourceApp || 'External App');
-        log(`CryptPad received file from ${data.sourceApp || 'external app'}: ${stored.name}`);
-        const payload = { status: `stored in CryptPad: ${stored.name}` };
-        logPayload('Sending ack payload:', payload);
-        reply('ack', payload);
-        return;
-      }
-
-      if (data.type === 'file-request') {
-        const query = data.query || {};
-        let candidate = null;
-        if (query.id) {
-          candidate = files.find((file) => file.id === query.id);
+      if (data.status === 'save') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
         }
-        if (!candidate) {
-          candidate = files[0] || null;
-        }
-
-        if (!candidate) {
-          const payload = {
-            requestId: data.requestId || 'n/a',
-            status: 'CryptPad has no file available'
-          };
-          logPayload('Sending file-not-found payload:', payload);
-          reply('file-not-found', payload);
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored save with mismatched id ${data.id}.`);
           return;
         }
 
-        const payload = {
-          requestId: data.requestId || 'n/a',
-          sourceApp: 'CryptPad',
-          file: candidate,
-          fileUrl: candidate.fileUrl,
-          fileContent: candidate.fileContent,
-          shareFormat: 'Original File',
-          sentAt: new Date().toISOString()
-        };
-        logPayload('Sending file-response payload:', payload);
-        reply('file-response', payload);
-        log(`CryptPad provided file to request ${data.requestId || 'n/a'}: ${candidate.name}`);
+        const incoming = Array.isArray(data.results) ? data.results : [];
+        incoming.forEach((entry) => {
+          const stored = upsertManagedFile({
+            name: entry && entry.name ? entry.name : 'imported-file',
+            type: mimeTypeToExt(entry && entry.mimeType),
+            author: 'External App',
+            fileUrl: entry && (entry.sharingUrl || entry.downloadUrl),
+            fileContent: decodeBase64Payload(entry && entry.payload)
+          }, 'External App');
+          log(`CryptPad received file from opener: ${stored.name}`);
+        });
+
+        const payload = { status: 'done', id: shareSession.id };
+        const targetOrigin = targetOriginFromClientUrl();
+        logPayload(`Sending status done (targetOrigin: ${targetOrigin}):`, payload);
+        sendStatus(payload);
+        closeAfterDoneSent();
+        return;
       }
+
     });
 
     window.addEventListener('load', () => {
       renderFiles();
 
-      if (!window.opener) {
-        log('No opener found. Open this page from another app.');
+      const target = callbackWindow();
+      if (!target) {
+        log('No callback window found. Open this page from another app.');
         return;
       }
 
-      const targetOrigin = protocol.getOpenerTargetOrigin();
-      const payload = { type: 'ready' };
-      logPayload(`Sending ready payload (targetOrigin: ${targetOrigin}):`, payload);
-      protocol.sendToOpener('ready', {}, targetOrigin);
-      log(`Sent ready to opener (targetOrigin: ${targetOrigin}).`);
+      const targetOrigin = targetOriginFromClientUrl();
+      const payload = { status: 'ready', id: shareSession.id };
+      logPayload(`Sending status ready payload (targetOrigin: ${targetOrigin}):`, payload);
+      sendStatus(payload);
+      log(`Sent status ready to opener (targetOrigin: ${targetOrigin}).`);
     });
   </script>
 </body>

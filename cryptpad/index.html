@@ -240,19 +240,19 @@
       friendsUrl: './appshare-friends.json',
       currentAppUrl: './appshare.json',
       sourceAppName: 'CryptPad',
-      outputFormats: ['Link', 'Original File', 'File as PDF'],
       onLog(message) {
         log(message);
       },
       onLaunch(selection) {
         pendingRequest = null;
-        selectedShareFormat = selection.targetFormat || selection.sourceFormat || 'Link';
         activeTargetApp = {
           key: selection.target.id,
           file: selection.target.shareUrl,
-          name: selection.target.name
+          name: selection.target.name,
+          mode: selection.share && selection.share.mode ? selection.share.mode : 'open',
+          id: selection.share && selection.share.id ? selection.share.id : ''
         };
-        openAppPopup(activeTargetApp, 'share');
+        openShareTargetWindow(activeTargetApp);
       }
     });
 
@@ -311,12 +311,12 @@
     let pendingShare = null;
     let pendingRequest = null;
     let activeTargetApp = null;
-    let selectedShareFormat = 'Link';
     let pendingMode = null;
     let requestCounter = 0;
     let selectPopupWindow = null;
     let pendingImportSelection = null;
     let selectPickerFrame = null;
+    let shareTargetFrame = null;
 
     function openPickerWindow(selection) {
       const mode = selection && selection.picker && selection.picker.mode ? selection.picker.mode : 'open';
@@ -374,6 +374,26 @@
       pendingImportSelection = null;
     }
 
+    function closeActiveShare() {
+      const mode = activeTargetApp && activeTargetApp.mode ? activeTargetApp.mode : 'open';
+      if (mode === 'iframe') {
+        if (shareTargetFrame && shareTargetFrame.parentNode) {
+          shareTargetFrame.parentNode.remove();
+        }
+        shareTargetFrame = null;
+      } else if (popup && !popup.closed) {
+        try {
+          popup.close();
+        } catch (_error) {
+          // Best effort close.
+        }
+      }
+      popup = null;
+      pendingShare = null;
+      pendingMode = null;
+      activeTargetApp = null;
+    }
+
     function mimeTypeToExt(mimeType) {
       const normalized = String(mimeType || '').toLowerCase();
       if (normalized === 'text/plain') {
@@ -405,6 +425,47 @@
       } catch (_error) {
         return value;
       }
+    }
+
+    function fileToMimeType(file) {
+      if (file && file.mimeType) {
+        return String(file.mimeType).trim().toLowerCase();
+      }
+      const ext = String(file && file.type || '').trim().toLowerCase();
+      if (ext === 'txt') {
+        return 'text/plain';
+      }
+      if (ext === 'pdf') {
+        return 'application/pdf';
+      }
+      if (ext === 'docx') {
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      }
+      if (ext === 'xlsx') {
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      }
+      return 'application/octet-stream';
+    }
+
+    function encodeBase64Utf8(value) {
+      const bytes = new TextEncoder().encode(String(value || ''));
+      let binary = '';
+      bytes.forEach((byte) => {
+        binary += String.fromCharCode(byte);
+      });
+      return btoa(binary);
+    }
+
+    function toShareResult(file) {
+      const mimeType = fileToMimeType(file);
+      return {
+        name: file && file.name ? file.name : 'shared-file',
+        mimeType,
+        size: new TextEncoder().encode(String(file && file.fileContent || '')).length,
+        sharingUrl: file && file.fileUrl ? file.fileUrl : undefined,
+        downloadUrl: file && file.fileUrl ? file.fileUrl : undefined,
+        payload: encodeBase64Utf8(file && file.fileContent || '')
+      };
     }
 
     function nextRequestId() {
@@ -443,7 +504,10 @@
           <td><span class="type-pill">${file.type}</span></td>
           <td>${file.author}</td>
           <td>${file.updated}</td>
-          <td><button class="share-btn" data-file-id="${file.id}">Share</button></td>
+          <td>
+            <button class="share-btn" data-file-id="${file.id}" data-share-mode="open">Share</button>
+            <button class="share-btn" data-file-id="${file.id}" data-share-mode="iframe" style="margin-left:.35rem;background:#edf5f4;color:#1b4f46;border:1px solid #c2d8d2;">Share Iframe</button>
+          </td>
         </tr>
       `).join('');
     }
@@ -461,6 +525,45 @@
       log(`Opened ${app.name}. Waiting for ready message...`);
     }
 
+    function openShareTargetWindow(target) {
+      pendingMode = 'share';
+      if (target.mode === 'iframe') {
+        if (shareTargetFrame && shareTargetFrame.parentNode) {
+          shareTargetFrame.parentNode.remove();
+        }
+        const host = document.createElement('div');
+        host.style.position = 'fixed';
+        host.style.inset = '0';
+        host.style.zIndex = '1002';
+        host.style.background = 'rgba(22, 31, 30, 0.5)';
+        host.style.display = 'grid';
+        host.style.placeItems = 'center';
+        const frame = document.createElement('iframe');
+        frame.src = target.file;
+        frame.style.width = 'min(980px, 94vw)';
+        frame.style.height = 'min(720px, 88vh)';
+        frame.style.border = '1px solid #c7d9d5';
+        frame.style.borderRadius = '12px';
+        frame.style.background = '#fff';
+        host.appendChild(frame);
+        document.body.appendChild(host);
+        shareTargetFrame = frame;
+        popup = frame.contentWindow;
+      } else if (target.mode === 'tab') {
+        popup = window.open(target.file, '_blank');
+      } else {
+        popup = window.open(target.file, `${target.key}Window`, 'width=780,height=560');
+      }
+
+      if (!popup) {
+        log('Popup was blocked. Allow popups and try again.');
+        closeActiveShare();
+        return;
+      }
+
+      log(`Opened ${target.name}. Waiting for status ready...`);
+    }
+
     fileRows.addEventListener('click', (event) => {
       const shareButton = event.target.closest('[data-file-id]');
       if (!shareButton) {
@@ -473,8 +576,9 @@
       }
 
       pendingShare = selected;
-      log(`Selected ${selected.name}. Opened AppShare popup.`);
-      sharePopup.open({ file: selected });
+      const mode = shareButton.dataset.shareMode || 'open';
+      log(`Selected ${selected.name}. Opened AppShare popup (${mode}).`);
+      sharePopup.open({ file: selected, mode });
     });
 
     renderFiles();
@@ -492,9 +596,8 @@
     });
 
     protocol.receive('*', ({ data, source, reply }) => {
-      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'shared-message', 'file-request']);
-      if (data && tracedTypes.has(data.type)) {
-        log(`Received ${data.type} payload:`);
+      if (data) {
+        log('Received postMessage payload:');
         log(JSON.stringify(data, null, 2));
       }
 
@@ -551,7 +654,7 @@
         return;
       }
 
-      if (data.type === 'ready') {
+      if (data.status === 'ready' || data.type === 'ready') {
         if (popup && source !== popup) {
           log('Ignored ready from a different window.');
           return;
@@ -563,44 +666,39 @@
             return;
           }
 
-          log(`Received ready from ${activeTargetApp.name}. Sending payload...`);
-
-          const payload = {
-            type: 'shared-message',
-            file: pendingShare,
-            fileUrl: pendingShare.fileUrl,
-            fileContent: pendingShare.fileContent,
-            shareFormat: selectedShareFormat,
-            destination: activeTargetApp.name,
-            message: `Sharing ${pendingShare.name} from CryptPad`,
-            sentAt: new Date().toISOString()
-          };
-
-          const targetOrigin = protocol.getTargetOrigin(activeTargetApp.file);
-          logPayload(`Sending shared-message to ${activeTargetApp.name}:`, payload);
-          protocol.send(popup, 'shared-message', payload, targetOrigin);
-          return;
-        }
-
-        if (pendingMode === 'request') {
-          if (!pendingRequest || !activeTargetApp) {
-            log('Received ready, but no pending fetch exists.');
+          if (activeTargetApp.id && data.id && activeTargetApp.id !== data.id) {
+            log(`Ignored ready with mismatched id ${data.id}.`);
             return;
           }
 
-          log(`Received ready from ${activeTargetApp.name}. Requesting file...`);
-          const targetOrigin = protocol.getTargetOrigin(activeTargetApp.file);
+          log(`Received status ready from ${activeTargetApp.name}. Sending status save...`);
+
           const payload = {
-            requestId: pendingRequest.requestId,
-            query: pendingRequest.query,
-            requester: 'CryptPad'
+            status: 'save',
+            id: activeTargetApp.id,
+            results: [toShareResult(pendingShare)]
           };
-          logPayload(`Sending file-request to ${activeTargetApp.name}:`, payload);
-          protocol.send(popup, 'file-request', payload, targetOrigin);
+
+          const targetOrigin = protocol.getTargetOrigin(activeTargetApp.file);
+          logPayload(`Sending status save to ${activeTargetApp.name}:`, payload);
+          protocol.send(popup, payload, null, targetOrigin);
           return;
         }
 
         log('Received ready, but no active operation was set.');
+        return;
+      }
+
+      if ((data.status === 'done' || data.type === 'done') && pendingMode === 'share' && activeTargetApp) {
+        if (popup && source && source !== popup) {
+          log('Received done from another window, applying id validation.');
+        }
+        if (activeTargetApp && activeTargetApp.id && data.id && activeTargetApp.id !== data.id) {
+          log(`Ignored done with mismatched id ${data.id}.`);
+          return;
+        }
+        log(`Share completed by ${activeTargetApp ? activeTargetApp.name : 'target app'}.`);
+        closeActiveShare();
         return;
       }
 
@@ -618,37 +716,6 @@
         return;
       }
 
-      if (data.type === 'file-request') {
-        const query = data.query || {};
-        let candidate = null;
-        if (query.id) {
-          candidate = files.find((file) => file.id === query.id);
-        }
-        if (!candidate) {
-          candidate = files[0] || null;
-        }
-
-        if (!candidate) {
-          reply('file-not-found', {
-            requestId: data.requestId || 'n/a',
-            status: 'CryptPad has no file available'
-          });
-          return;
-        }
-
-        reply('file-response', {
-          requestId: data.requestId || 'n/a',
-          sourceApp: 'CryptPad',
-          file: candidate,
-          fileUrl: candidate.fileUrl,
-          fileContent: candidate.fileContent,
-          shareFormat: 'Original File',
-          sentAt: new Date().toISOString()
-        });
-        log(`CryptPad provided file to request ${data.requestId || 'n/a'}: ${candidate.name}`);
-        return;
-      }
-
       if (data.type === 'ack') {
         if (popup && source !== popup) {
           log('Ignored ack from a different window.');
@@ -656,33 +723,6 @@
         }
         const appName = activeTargetApp ? activeTargetApp.name : 'destination app';
         log(`Received ack from ${appName}: ${data.status}`);
-        return;
-      }
-
-      if (data.type === 'file-response') {
-        if (popup && source !== popup) {
-          log('Ignored file response from a different window.');
-          return;
-        }
-
-        const imported = data.file || {
-          name: 'imported-file',
-          type: 'txt',
-          author: data.sourceApp || 'External App',
-          fileUrl: data.fileUrl,
-          fileContent: data.fileContent
-        };
-        const stored = upsertManagedFile(imported, data.sourceApp || 'External App');
-        log(`CryptPad imported file from ${data.sourceApp || activeTargetApp?.name || 'source app'}: ${stored.name}`);
-        return;
-      }
-
-      if (data.type === 'file-not-found') {
-        if (popup && source !== popup) {
-          log('Ignored file-not-found from a different window.');
-          return;
-        }
-        log(`File request failed: ${data.status || 'not found'}`);
         return;
       }
 

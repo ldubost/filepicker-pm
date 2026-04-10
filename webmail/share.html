@@ -187,6 +187,83 @@
       }
     });
 
+    const params = new URLSearchParams(window.location.search);
+    const shareSession = {
+      clientUrl: params.get('clientUrl') || '',
+      id: params.get('id') || ''
+    };
+
+    function decodeBase64Payload(value) {
+      if (typeof value !== 'string' || !value) {
+        return '';
+      }
+      try {
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new TextDecoder().decode(bytes);
+      } catch (_error) {
+        return value;
+      }
+    }
+
+    function targetOriginFromClientUrl() {
+      if (!shareSession.clientUrl) {
+        return protocol.getOpenerTargetOrigin();
+      }
+      try {
+        return new URL(shareSession.clientUrl).origin;
+      } catch (_error) {
+        return protocol.getOpenerTargetOrigin();
+      }
+    }
+
+    function callbackWindow() {
+      if (window.opener && !window.opener.closed) {
+        return window.opener;
+      }
+      if (window.parent && window.parent !== window) {
+        return window.parent;
+      }
+      return null;
+    }
+
+    function sendStatus(message) {
+      const target = callbackWindow();
+      if (!target) {
+        return false;
+      }
+      return protocol.send(target, message, null, targetOriginFromClientUrl());
+    }
+
+    function closeAfterDoneSent() {
+      if (window.parent && window.parent !== window) {
+        return;
+      }
+      setTimeout(() => {
+        try {
+          window.close();
+        } catch (_error) {
+          // Best effort close for popup/tab mode.
+        }
+      }, 0);
+    }
+
+    function buildSharedArtifactFromResult(result) {
+      const mimeType = String(result && result.mimeType || 'application/octet-stream').toLowerCase();
+      const baseUrl = result && (result.sharingUrl || result.downloadUrl) ? (result.sharingUrl || result.downloadUrl) : 'n/a';
+      const payload = decodeBase64Payload(result && result.payload);
+      return {
+        format: 'Original File',
+        name: result && result.name ? result.name : 'unknown-file',
+        type: mimeType,
+        url: baseUrl,
+        preview: payload || 'No payload attached.'
+      };
+    }
+
     function buildSharedArtifact(data) {
       const file = data.file || {};
       const format = data.shareFormat || 'Link';
@@ -224,27 +301,38 @@
       };
     }
 
-    protocol.receive('*', ({ data, reply }) => {
-      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
-      if (data && tracedTypes.has(data.type)) {
-        log(`Received ${data.type} payload:`);
+    protocol.receive('*', ({ data, source }) => {
+      if (data) {
+        log('Received postMessage payload:');
         log(JSON.stringify(data, null, 2));
       }
 
-      if (data.type === 'shared-message') {
-        currentShare = buildSharedArtifact(data);
+      if (data.status === 'save') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored save with mismatched id ${data.id}.`);
+          return;
+        }
 
+        const incoming = Array.isArray(data.results) ? data.results : [];
+        const result = incoming[0] || null;
+        if (!result) {
+          return;
+        }
+
+        currentShare = buildSharedArtifactFromResult(result);
         titleInput.value = `Please review: ${currentShare.name}`;
-        descInput.value = `Shared via CryptPad (${currentShare.format}) for ${data.destination || 'Webmail'} workflow.`;
+        descInput.value = `Shared via AppShare for Webmail workflow.`;
         attachmentInfo.innerHTML = `Attachment: ${currentShare.name} (${currentShare.type})<br>Mode: ${currentShare.format}<br>URL: ${currentShare.url}<span class="content-preview">Preview: ${currentShare.preview}</span>`;
 
-        log('Received payload from CryptPad:');
-        log(JSON.stringify(data, null, 2));
-        log(`Applied sharing mode: ${currentShare.format}`);
-
-        const payload = { status: 'received in Webmail' };
-        logPayload('Sending ack payload:', payload);
-        reply('ack', payload);
+        const payload = { status: 'done', id: shareSession.id };
+        const targetOrigin = targetOriginFromClientUrl();
+        logPayload(`Sending status done (targetOrigin: ${targetOrigin}):`, payload);
+        sendStatus(payload);
+        closeAfterDoneSent();
         return;
       }
 
@@ -258,16 +346,17 @@
     });
 
     window.addEventListener('load', () => {
-      if (!window.opener) {
-        log('No opener found. Open this page from CryptPad.');
+      const target = callbackWindow();
+      if (!target) {
+        log('No callback window found. Open this page from another app.');
         return;
       }
 
-      const targetOrigin = protocol.getOpenerTargetOrigin();
-      const payload = { type: 'ready' };
-      logPayload(`Sending ready payload (targetOrigin: ${targetOrigin}):`, payload);
-      protocol.sendToOpener('ready', {}, targetOrigin);
-      log(`Sent ready to CryptPad (targetOrigin: ${targetOrigin}).`);
+      const targetOrigin = targetOriginFromClientUrl();
+      const payload = { status: 'ready', id: shareSession.id };
+      logPayload(`Sending status ready payload (targetOrigin: ${targetOrigin}):`, payload);
+      sendStatus(payload);
+      log(`Sent status ready to opener (targetOrigin: ${targetOrigin}).`);
     });
   </script>
 </body>

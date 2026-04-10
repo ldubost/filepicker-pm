@@ -225,7 +225,10 @@
   <main class="page">
     <header class="header">
       <h1>Engineering.Release.Notes</h1>
-      <button type="button" class="export-btn" id="sharePage">Share</button>
+      <div style="display:flex;gap:.4rem;">
+        <button type="button" class="export-btn" id="sharePage">Share</button>
+        <button type="button" class="export-btn" id="sharePageIframe">Share Iframe</button>
+      </div>
     </header>
 
     <section class="wiki-content">
@@ -271,6 +274,7 @@
   <script>
     const attachmentList = document.getElementById('attachmentList');
     const sharePage = document.getElementById('sharePage');
+    const sharePageIframe = document.getElementById('sharePageIframe');
     const uploadInput = document.getElementById('uploadInput');
     const uploadButton = document.getElementById('uploadButton');
     const importButton = document.getElementById('importButton');
@@ -301,7 +305,6 @@
       friendsUrl: './appshare-friends.json',
       currentAppUrl: './appshare.json',
       sourceAppName: 'XWiki',
-      outputFormats: ['Link', 'Original File', 'File as PDF'],
       onLog(message) {
         log(message);
       },
@@ -310,15 +313,15 @@
           id: selection.target.id,
           name: selection.target.name,
           shareUrl: selection.target.shareUrl,
-          sourceFormat: selection.sourceFormat,
-          targetFormat: selection.targetFormat
+          mode: selection.share && selection.share.mode ? selection.share.mode : 'open',
+          requestId: selection.share && selection.share.id ? selection.share.id : ''
         };
         pendingShareFile = selection.file || null;
-        sharePopupWindow = window.open(selection.target.shareUrl, `${selection.target.id}ShareWindow`, 'width=780,height=560');
+        sharePopupWindow = openShareWindow(pendingShareTarget);
         if (!sharePopupWindow) {
           log('Popup was blocked. Allow popups and try again.');
         } else {
-          log(`Opened ${selection.target.name} for share.`);
+          log(`Opened ${selection.target.name} for share (${pendingShareTarget.mode}).`);
         }
       }
     });
@@ -375,6 +378,7 @@
     let importSourceApp = null;
     let pendingImportRequest = null;
     let sharePopupWindow = null;
+    let sharePopupFrame = null;
     let pendingShareTarget = null;
     let pendingShareFile = null;
 
@@ -432,6 +436,98 @@
       }
       selectPopupWindow = null;
       pendingImportSelection = null;
+    }
+
+    function closeActiveShare() {
+      const mode = pendingShareTarget && pendingShareTarget.mode ? pendingShareTarget.mode : 'open';
+      if (mode === 'iframe') {
+        if (sharePopupFrame && sharePopupFrame.parentNode) {
+          sharePopupFrame.parentNode.remove();
+        }
+        sharePopupFrame = null;
+      } else if (sharePopupWindow && !sharePopupWindow.closed) {
+        try {
+          sharePopupWindow.close();
+        } catch (_error) {
+          // Best effort close.
+        }
+      }
+      sharePopupWindow = null;
+      pendingShareTarget = null;
+      pendingShareFile = null;
+    }
+
+    function openShareWindow(target) {
+      if (target.mode === 'iframe') {
+        if (sharePopupFrame && sharePopupFrame.parentNode) {
+          sharePopupFrame.parentNode.remove();
+        }
+        const host = document.createElement('div');
+        host.style.position = 'fixed';
+        host.style.inset = '0';
+        host.style.zIndex = '1002';
+        host.style.background = 'rgba(22, 31, 30, 0.5)';
+        host.style.display = 'grid';
+        host.style.placeItems = 'center';
+        const frame = document.createElement('iframe');
+        frame.src = target.shareUrl;
+        frame.style.width = 'min(980px, 94vw)';
+        frame.style.height = 'min(720px, 88vh)';
+        frame.style.border = '1px solid #d9cfbe';
+        frame.style.borderRadius = '12px';
+        frame.style.background = '#fff';
+        host.appendChild(frame);
+        document.body.appendChild(host);
+        sharePopupFrame = frame;
+        return frame.contentWindow;
+      }
+
+      if (target.mode === 'tab') {
+        return window.open(target.shareUrl, '_blank');
+      }
+
+      return window.open(target.shareUrl, `${target.id}ShareWindow`, 'width=780,height=560');
+    }
+
+    function fileToMimeType(file) {
+      if (file && file.mimeType) {
+        return String(file.mimeType).trim().toLowerCase();
+      }
+      const ext = String(file && file.type || '').trim().toLowerCase();
+      if (ext === 'txt') {
+        return 'text/plain';
+      }
+      if (ext === 'pdf') {
+        return 'application/pdf';
+      }
+      if (ext === 'docx') {
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      }
+      if (ext === 'xlsx') {
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      }
+      return 'application/octet-stream';
+    }
+
+    function encodeBase64Utf8(value) {
+      const bytes = new TextEncoder().encode(String(value || ''));
+      let binary = '';
+      bytes.forEach((byte) => {
+        binary += String.fromCharCode(byte);
+      });
+      return btoa(binary);
+    }
+
+    function toShareResult(file) {
+      const mimeType = fileToMimeType(file);
+      return {
+        name: file && file.name ? file.name : 'shared-file',
+        mimeType,
+        size: new TextEncoder().encode(String(file && file.fileContent || '')).length,
+        sharingUrl: file && file.fileUrl ? file.fileUrl : undefined,
+        downloadUrl: file && file.fileUrl ? file.fileUrl : undefined,
+        payload: encodeBase64Utf8(file && file.fileContent || '')
+      };
     }
 
     function mimeTypeToExt(mimeType) {
@@ -578,7 +674,10 @@
             <span class="attachment-name">${file.name}</span>
             <span>${file.type.toUpperCase()} | ${file.author} | ${file.updated}</span>
           </div>
-          <button type="button" class="share-btn" data-share-id="${file.id}">Share</button>
+          <div style="display:flex;gap:.35rem;">
+            <button type="button" class="share-btn" data-share-id="${file.id}" data-share-mode="open">Share</button>
+            <button type="button" class="share-btn" data-share-id="${file.id}" data-share-mode="iframe">Share Iframe</button>
+          </div>
         </div>
       `).join('');
     }
@@ -675,7 +774,8 @@
         return;
       }
 
-      sharePopup.open({ file });
+      const mode = button.dataset.shareMode || 'open';
+      sharePopup.open({ file, mode });
     });
 
     sharePage.addEventListener('click', () => {
@@ -690,10 +790,28 @@
       };
       sharePopup.open({
         file: sharedPageFile,
-        outputFormats: ['TXT', 'PDF'],
-        sourceAppName: 'XWiki'
+        sourceAppName: 'XWiki',
+        mode: 'open'
       });
-      log('Share action opened share popup.');
+      log('Share action opened share popup (open).');
+    });
+
+    sharePageIframe.addEventListener('click', () => {
+      const sharedPageFile = {
+        id: 'xwiki-page-export',
+        name: 'Engineering.Release.Notes.txt',
+        type: 'txt',
+        author: 'XWiki Space',
+        updated: new Date().toISOString().slice(0, 10),
+        fileUrl: 'https://xwiki/files/Engineering.Release.Notes.txt',
+        fileContent: 'Exported page content from Engineering.Release.Notes'
+      };
+      sharePopup.open({
+        file: sharedPageFile,
+        sourceAppName: 'XWiki',
+        mode: 'iframe'
+      });
+      log('Share action opened share popup (iframe).');
     });
 
     uploadButton.addEventListener('click', () => {
@@ -779,9 +897,8 @@
     });
 
     protocol.receive('*', ({ data, source }) => {
-      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'shared-message', 'file-request']);
-      if (data && tracedTypes.has(data.type)) {
-        log(`Received ${data.type} payload:`);
+      if (data) {
+        log('Received postMessage payload:');
         log(JSON.stringify(data, null, 2));
       }
 
@@ -838,65 +955,43 @@
         return;
       }
 
-      if (data.type === 'ready') {
+      if (data.status === 'ready' || data.type === 'ready') {
         if (sharePopupWindow && source === sharePopupWindow && pendingShareTarget && pendingShareFile) {
+          if (pendingShareTarget.requestId && data.id && pendingShareTarget.requestId !== data.id) {
+            log(`Ignored ready with mismatched id ${data.id}.`);
+            return;
+          }
           const payload = {
-            type: 'shared-message',
-            file: pendingShareFile,
-            fileUrl: pendingShareFile.fileUrl,
-            fileContent: pendingShareFile.fileContent,
-            shareFormat: pendingShareTarget.targetFormat || pendingShareTarget.sourceFormat || 'Original File',
-            destination: pendingShareTarget.name,
-            message: `Sharing ${pendingShareFile.name} from XWiki`,
-            sourceApp: 'XWiki',
-            sentAt: new Date().toISOString()
+            status: 'save',
+            id: pendingShareTarget.requestId,
+            results: [toShareResult(pendingShareFile)]
           };
           const targetOrigin = pendingShareTarget.shareUrl.startsWith('http')
             ? new URL(pendingShareTarget.shareUrl).origin
             : protocol.getTargetOrigin(pendingShareTarget.shareUrl);
-          logPayload(`Sending shared-message to ${pendingShareTarget.name}:`, payload);
-          protocol.send(sharePopupWindow, 'shared-message', payload, targetOrigin);
+          logPayload(`Sending status save to ${pendingShareTarget.name}:`, payload);
+          protocol.send(sharePopupWindow, payload, null, targetOrigin);
           log(`Sent ${pendingShareFile.name} to ${pendingShareTarget.name}.`);
           return;
         }
 
-        if (importPopupWindow && source === importPopupWindow && importSourceApp && pendingImportRequest) {
-          const targetOrigin = importSourceApp.file.startsWith('http')
-            ? new URL(importSourceApp.file).origin
-            : protocol.getTargetOrigin(importSourceApp.file);
-          const payload = {
-            requestId: pendingImportRequest.requestId,
-            query: pendingImportRequest.query,
-            requester: 'XWiki'
-          };
-          logPayload(`Sending file-request to ${importSourceApp.name}:`, payload);
-          protocol.send(importPopupWindow, 'file-request', payload, targetOrigin);
-          log(`Requested file from ${importSourceApp.name}.`);
+      }
+
+      if ((data.status === 'done' || data.type === 'done') && pendingShareTarget) {
+        if (sharePopupWindow && source && source !== sharePopupWindow) {
+          log('Received done from another window, applying id validation.');
+        }
+        if (pendingShareTarget && pendingShareTarget.requestId && data.id && pendingShareTarget.requestId !== data.id) {
+          log(`Ignored done with mismatched id ${data.id}.`);
           return;
         }
-      }
-
-      if (data.type === 'ack' && sharePopupWindow && source === sharePopupWindow) {
-        log(`Share confirmed by ${pendingShareTarget ? pendingShareTarget.name : 'target'}: ${data.status}`);
+        log(`Share completed by ${pendingShareTarget ? pendingShareTarget.name : 'target app'}.`);
+        closeActiveShare();
         return;
       }
 
-      if (data.type === 'file-response' && importPopupWindow && source === importPopupWindow) {
-        const imported = data.file || {
-          name: 'imported-file',
-          type: 'txt',
-          author: data.sourceApp || 'Source App',
-          fileUrl: data.fileUrl,
-          fileContent: data.fileContent
-        };
-        const stored = upsertAttachment(imported, data.sourceApp || 'Source App');
-        closeImportPicker();
-        log(`Imported file from ${data.sourceApp || 'source'}: ${stored.name}`);
-        return;
-      }
-
-      if (data.type === 'file-not-found' && importPopupWindow && source === importPopupWindow) {
-        log(`Import failed: ${data.status || 'not found'}`);
+      if (data.type === 'ready' && importPopupWindow && source === importPopupWindow) {
+        log('Legacy import source popup ready event ignored.');
       }
     });
 

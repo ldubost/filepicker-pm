@@ -648,9 +648,8 @@
     }
 
     protocol.receive('*', ({ data, source }) => {
-      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'shared-message', 'file-request']);
-      if (data && tracedTypes.has(data.type)) {
-        log(`Received ${data.type} payload:`);
+      if (data) {
+        log('Received postMessage payload:');
         log(JSON.stringify(data, null, 2));
       }
 
@@ -713,43 +712,8 @@
         return;
       }
 
-      if (data.type === 'ready' && sourcePopup && source === sourcePopup && sourceTargetApp && pendingSourceRequest) {
-        const targetOrigin = sourceTargetApp.file.startsWith('http')
-          ? new URL(sourceTargetApp.file).origin
-          : protocol.getTargetOrigin(sourceTargetApp.file);
-        const payload = {
-          requestId: pendingSourceRequest.requestId,
-          query: pendingSourceRequest.query,
-          requester: 'Webmail'
-        };
-        logPayload(`Sending file-request to ${sourceTargetApp.name}:`, payload);
-        protocol.send(sourcePopup, 'file-request', payload, targetOrigin);
-        log(`Requested file from ${sourceTargetApp.name}.`);
-        return;
-      }
-
-      if (data.type === 'file-response') {
-        if (!sourcePopup || source !== sourcePopup) {
-          return;
-        }
-
-        applyIncomingShare({
-          file: data.file,
-          fileUrl: data.fileUrl,
-          fileContent: data.fileContent,
-          shareFormat: data.shareFormat || 'Original File',
-          destination: 'Webmail'
-        }, data.sourceApp || 'source app');
-        closePicker();
-        log(`Received file from ${data.sourceApp || 'source app'}: ${currentShare.name}`);
-        return;
-      }
-
-      if (data.type === 'file-not-found') {
-        if (!sourcePopup || source !== sourcePopup) {
-          return;
-        }
-        log(`Source app could not provide a file: ${data.status || 'not found'}`);
+      if (data.type === 'ready' && sourcePopup && source === sourcePopup) {
+        log('Legacy source popup ready event ignored.');
       }
     });
 

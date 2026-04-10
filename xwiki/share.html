@@ -342,6 +342,87 @@
       }
     });
 
+    const params = new URLSearchParams(window.location.search);
+    const shareSession = {
+      clientUrl: params.get('clientUrl') || '',
+      id: params.get('id') || ''
+    };
+
+    function decodeBase64Payload(value) {
+      if (typeof value !== 'string' || !value) {
+        return '';
+      }
+      try {
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new TextDecoder().decode(bytes);
+      } catch (_error) {
+        return value;
+      }
+    }
+
+    function mimeTypeToExt(mimeType) {
+      const normalized = String(mimeType || '').toLowerCase();
+      if (normalized === 'text/plain') {
+        return 'txt';
+      }
+      if (normalized === 'application/pdf') {
+        return 'pdf';
+      }
+      if (normalized === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+        return 'docx';
+      }
+      if (normalized === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+        return 'xlsx';
+      }
+      return 'bin';
+    }
+
+    function targetOriginFromClientUrl() {
+      if (!shareSession.clientUrl) {
+        return protocol.getOpenerTargetOrigin();
+      }
+      try {
+        return new URL(shareSession.clientUrl).origin;
+      } catch (_error) {
+        return protocol.getOpenerTargetOrigin();
+      }
+    }
+
+    function callbackWindow() {
+      if (window.opener && !window.opener.closed) {
+        return window.opener;
+      }
+      if (window.parent && window.parent !== window) {
+        return window.parent;
+      }
+      return null;
+    }
+
+    function sendStatus(message) {
+      const target = callbackWindow();
+      if (!target) {
+        return false;
+      }
+      return protocol.send(target, message, null, targetOriginFromClientUrl());
+    }
+
+    function closeAfterDoneSent() {
+      if (window.parent && window.parent !== window) {
+        return;
+      }
+      setTimeout(() => {
+        try {
+          window.close();
+        } catch (_error) {
+          // Best effort close for popup/tab mode.
+        }
+      }, 0);
+    }
+
     function showActionInProgress(message) {
       actionProgress.textContent = message;
       logEl.textContent = `${message}\n${logEl.textContent}`;
@@ -465,19 +546,43 @@
       };
     }
 
-    protocol.receive('*', ({ data, reply }) => {
-      const tracedTypes = new Set(['ready', 'ack', 'file-response', 'file-not-found', 'appshare-selected-file', 'shared-message', 'file-request']);
-      if (data && tracedTypes.has(data.type)) {
-        log(`Received ${data.type} payload:`);
+    protocol.receive('*', ({ data, reply, source }) => {
+      if (data) {
+        log('Received postMessage payload:');
         log(JSON.stringify(data, null, 2));
       }
 
-      if (data.type === 'shared-message') {
-        currentShare = buildSharedArtifact(data);
+      if (data.status === 'save') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored save with mismatched id ${data.id}.`);
+          return;
+        }
+
+        const incoming = Array.isArray(data.results) ? data.results : [];
+        const result = incoming[0] || null;
+        if (!result) {
+          return;
+        }
+
+        currentShare = buildSharedArtifact({
+          shareFormat: 'Original File',
+          file: {
+            name: result.name,
+            type: mimeTypeToExt(result.mimeType),
+            fileUrl: result.sharingUrl || result.downloadUrl,
+            fileContent: decodeBase64Payload(result.payload)
+          },
+          fileUrl: result.sharingUrl || result.downloadUrl,
+          fileContent: decodeBase64Payload(result.payload)
+        });
         selectedPage = null;
         targetInfo.textContent = 'Selected page: none';
         actionProgress.textContent = '';
-        log('Received payload from CryptPad:');
+        log('Received save payload from opener:');
         log(JSON.stringify(data, null, 2));
 
         shareInfo.textContent = `Incoming share: ${currentShare.name} | mode: ${currentShare.format}`;
@@ -486,44 +591,11 @@
         log(`File URL: ${currentShare.url}`);
         log(`File content: ${currentShare.content.slice(0, 140)}`);
 
-        const payload = { status: 'received in XWiki' };
-        logPayload('Sending ack payload:', payload);
-        reply('ack', payload);
-        return;
-      }
-
-      if (data.type === 'file-request') {
-        const query = data.query || {};
-        let candidate = null;
-        if (query.id) {
-          candidate = sourceFiles.find((file) => file.id === query.id);
-        }
-        if (!candidate) {
-          candidate = sourceFiles[0] || null;
-        }
-
-        if (!candidate) {
-          const payload = {
-            requestId: data.requestId || 'n/a',
-            status: 'No file available in XWiki source'
-          };
-          logPayload('Sending file-not-found payload:', payload);
-          reply('file-not-found', payload);
-          return;
-        }
-
-        const payload = {
-          requestId: data.requestId || 'n/a',
-          sourceApp: 'XWiki',
-          file: candidate,
-          fileUrl: candidate.fileUrl,
-          fileContent: candidate.fileContent,
-          shareFormat: 'Original File',
-          sentAt: new Date().toISOString()
-        };
-        logPayload('Sending file-response payload:', payload);
-        reply('file-response', payload);
-        log(`Provided file to CryptPad: ${candidate.name}`);
+        const payload = { status: 'done', id: shareSession.id };
+        const targetOrigin = targetOriginFromClientUrl();
+        logPayload(`Sending status done (targetOrigin: ${targetOrigin}):`, payload);
+        sendStatus(payload);
+        closeAfterDoneSent();
         return;
       }
 
@@ -577,16 +649,17 @@
     renderTree('');
 
     window.addEventListener('load', () => {
-      if (!window.opener) {
-        log('No opener found. Open this page from CryptPad.');
+      const target = callbackWindow();
+      if (!target) {
+        log('No callback window found. Open this page from another app.');
         return;
       }
 
-      const targetOrigin = protocol.getOpenerTargetOrigin();
-      const payload = { type: 'ready' };
-      logPayload(`Sending ready payload (targetOrigin: ${targetOrigin}):`, payload);
-      protocol.sendToOpener('ready', {}, targetOrigin);
-      log(`Sent ready to CryptPad (targetOrigin: ${targetOrigin}).`);
+      const targetOrigin = targetOriginFromClientUrl();
+      const payload = { status: 'ready', id: shareSession.id };
+      logPayload(`Sending status ready payload (targetOrigin: ${targetOrigin}):`, payload);
+      sendStatus(payload);
+      log(`Sent status ready to opener (targetOrigin: ${targetOrigin}).`);
     });
   </script>
 </body>
