@@ -330,6 +330,11 @@
     let selectedSourceKey = null;
     let selectedSourceFileId = null;
 
+    function setSelectPickerFrame(frame, reason) {
+      selectPickerFrame = frame;
+      log(`[debug] selectPickerFrame ${frame ? 'set' : 'cleared'}${reason ? ` (${reason})` : ''}`);
+    }
+
     function openPickerWindow(selection) {
       const mode = selection && selection.picker && selection.picker.mode ? selection.picker.mode : 'open';
       if (mode === 'iframe') {
@@ -352,7 +357,7 @@
         frame.style.background = '#fff';
         host.appendChild(frame);
         document.body.appendChild(host);
-        selectPickerFrame = frame;
+        setSelectPickerFrame(frame, 'openPickerWindow iframe');
         return frame.contentWindow;
       }
 
@@ -368,12 +373,11 @@
         const host = selectPickerFrame.parentNode;
         host.remove();
       }
-      selectPickerFrame = null;
+      setSelectPickerFrame(null, 'closePickerFrame');
     }
 
     function closeActivePicker() {
-      const mode = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.mode;
-      if (mode === 'iframe') {
+      if (selectPickerFrame) {
         closePickerFrame();
       } else if (selectPopup && !selectPopup.closed) {
         try {
@@ -384,6 +388,13 @@
       }
       selectPopup = null;
       pendingImportSelection = null;
+    }
+
+    function isActivePickerSource(source) {
+      if (selectPickerFrame && selectPickerFrame.contentWindow) {
+        return !!(selectPickerFrame && selectPickerFrame.contentWindow && source === selectPickerFrame.contentWindow);
+      }
+      return !!(selectPopup && source === selectPopup);
     }
 
     function mimeTypeToExt(mimeType) {
@@ -654,7 +665,7 @@
       }
 
       if (data.status === 'done') {
-        if (!selectPopup || source !== selectPopup) {
+        if (!isActivePickerSource(source)) {
           return;
         }
         log('Received PICK callback payload:');
@@ -696,8 +707,27 @@
         return;
       }
 
+      if (data.status === 'cancel') {
+        if (!isActivePickerSource(source)) {
+          const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
+          const idMatches = !expectedPickerId || !data.id || expectedPickerId === data.id;
+          if (selectPickerFrame && idMatches) {
+            closeActivePicker();
+            return;
+          }
+          return;
+        }
+        const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
+        if (expectedPickerId && data.id && expectedPickerId !== data.id) {
+          log(`Ignored picker cancel with mismatched id ${data.id}.`);
+          return;
+        }
+        closeActivePicker();
+        return;
+      }
+
       if (data.status === 'error') {
-        if (!selectPopup || source !== selectPopup) {
+        if (!isActivePickerSource(source)) {
           return;
         }
         log('Received PICK callback payload:');

@@ -102,6 +102,18 @@
     .send-row {
       display: flex;
       justify-content: flex-end;
+      gap: 0.5rem;
+    }
+
+    .cancel-btn {
+      border: 1px solid #c8d8e8;
+      border-radius: 8px;
+      background: #fff;
+      color: #31506b;
+      font: inherit;
+      font-weight: 600;
+      padding: 0.5rem 0.85rem;
+      cursor: pointer;
     }
 
     .send-btn {
@@ -154,6 +166,7 @@
     </div>
     <div class="attachment" id="attachmentInfo">Attachment: none</div>
     <div class="send-row">
+      <button type="button" class="cancel-btn" id="cancelShare">Cancel</button>
       <button type="button" class="send-btn" id="sendMail">Send</button>
     </div>
   </section>
@@ -169,6 +182,7 @@
     const descInput = document.getElementById('desc');
     const attachmentInfo = document.getElementById('attachmentInfo');
     const sendMail = document.getElementById('sendMail');
+    const cancelShare = document.getElementById('cancelShare');
 
     let currentShare = null;
 
@@ -240,6 +254,16 @@
 
     function closeAfterDoneSent() {
       if (window.parent && window.parent !== window) {
+        try {
+          const frame = window.frameElement;
+          if (frame && frame.parentNode) {
+            const host = frame.parentNode;
+            host.remove();
+            return;
+          }
+        } catch (_error) {
+          // Best effort close for iframe mode.
+        }
         return;
       }
       setTimeout(() => {
@@ -249,6 +273,14 @@
           // Best effort close for popup/tab mode.
         }
       }, 0);
+    }
+
+    function sendCancelStatus() {
+      const payload = { status: 'cancel', id: shareSession.id };
+      const targetOrigin = targetOriginFromClientUrl();
+      logPayload(`Sending status cancel (targetOrigin: ${targetOrigin}):`, payload);
+      sendStatus(payload);
+      closeAfterDoneSent();
     }
 
     function buildSharedArtifactFromResult(result) {
@@ -336,6 +368,48 @@
         return;
       }
 
+      if (data.status === 'cancel' || data.type === 'cancel') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored cancel with mismatched id ${data.id}.`);
+          return;
+        }
+        log('Share operation cancelled.');
+        closeAfterDoneSent();
+        return;
+      }
+
+      if (data.status === 'done' || data.type === 'done') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored done with mismatched id ${data.id}.`);
+          return;
+        }
+        log('Share operation completed successfully.');
+        closeAfterDoneSent();
+        return;
+      }
+
+      if (data.status === 'error' || data.type === 'error') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored error with mismatched id ${data.id}.`);
+          return;
+        }
+        log(`Share operation error: ${data.message || 'unknown error'}`);
+        closeAfterDoneSent();
+        return;
+      }
+
       log(`Received unknown message: ${JSON.stringify(data, null, 2)}`);
     });
 
@@ -343,6 +417,10 @@
       const attachmentLabel = currentShare ? currentShare.name : 'none';
       const mode = currentShare ? currentShare.format : 'n/a';
       log(`Prepared fake send -> To: ${toInput.value}, CC: ${ccInput.value}, Title: ${titleInput.value}, Attachment: ${attachmentLabel}, Mode: ${mode}`);
+    });
+
+    cancelShare.addEventListener('click', () => {
+      sendCancelStatus();
     });
 
     window.addEventListener('load', () => {

@@ -253,6 +253,22 @@
           id: selection.share && selection.share.id ? selection.share.id : ''
         };
         openShareTargetWindow(activeTargetApp);
+      },
+      onDone() {
+        const text = 'AppShare upload success';
+        console.log(text);
+        log(text);
+      },
+      onError(payload) {
+        const message = payload && payload.message ? payload.message : 'unknown error';
+        const text = `AppShare upload error ${message}`;
+        console.error(text);
+        log(text);
+      },
+      onCancel() {
+        const text = 'AppShare upload cancelled';
+        console.log(text);
+        log(text);
       }
     });
 
@@ -318,6 +334,11 @@
     let selectPickerFrame = null;
     let shareTargetFrame = null;
 
+    function setSelectPickerFrame(frame, reason) {
+      selectPickerFrame = frame;
+      log(`[debug] selectPickerFrame ${frame ? 'set' : 'cleared'}${reason ? ` (${reason})` : ''}`);
+    }
+
     function openPickerWindow(selection) {
       const mode = selection && selection.picker && selection.picker.mode ? selection.picker.mode : 'open';
       if (mode === 'iframe') {
@@ -340,7 +361,7 @@
         frame.style.background = '#fff';
         host.appendChild(frame);
         document.body.appendChild(host);
-        selectPickerFrame = frame;
+        setSelectPickerFrame(frame, 'openPickerWindow iframe');
         return frame.contentWindow;
       }
 
@@ -356,12 +377,11 @@
         const host = selectPickerFrame.parentNode;
         host.remove();
       }
-      selectPickerFrame = null;
+      setSelectPickerFrame(null, 'closePickerFrame');
     }
 
     function closeActivePicker() {
-      const mode = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.mode;
-      if (mode === 'iframe') {
+      if (selectPickerFrame) {
         closePickerFrame();
       } else if (selectPopupWindow && !selectPopupWindow.closed) {
         try {
@@ -372,6 +392,13 @@
       }
       selectPopupWindow = null;
       pendingImportSelection = null;
+    }
+
+    function isActivePickerSource(source) {
+      if (selectPickerFrame && selectPickerFrame.contentWindow) {
+        return !!(selectPickerFrame && selectPickerFrame.contentWindow && source === selectPickerFrame.contentWindow);
+      }
+      return !!(selectPopupWindow && source === selectPopupWindow);
     }
 
     function closeActiveShare() {
@@ -392,6 +419,13 @@
       pendingShare = null;
       pendingMode = null;
       activeTargetApp = null;
+    }
+
+    function isActiveShareSource(source) {
+      if (shareTargetFrame && shareTargetFrame.contentWindow) {
+        return source === shareTargetFrame.contentWindow;
+      }
+      return !!(popup && source === popup);
     }
 
     function mimeTypeToExt(mimeType) {
@@ -601,57 +635,73 @@
         log(JSON.stringify(data, null, 2));
       }
 
-      if (data.status === 'done') {
-        if (!selectPopupWindow || source !== selectPopupWindow) {
-          return;
-        }
-        log('Received PICK callback payload:');
-        log(JSON.stringify(data, null, 2));
+      if (data.status === 'done' && pendingImportSelection) {
+        if (isActivePickerSource(source)) {
+          log('Received PICK callback payload:');
+          log(JSON.stringify(data, null, 2));
 
-        const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
-        if (expectedPickerId && data.id && expectedPickerId !== data.id) {
-          log(`Ignored picker response with mismatched id ${data.id}.`);
-          return;
-        }
+          const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
+          if (expectedPickerId && data.id && expectedPickerId !== data.id) {
+            log(`Ignored picker response with mismatched id ${data.id}.`);
+            return;
+          }
 
-        const incomingFiles = Array.isArray(data.results) ? data.results : [];
-        if (!incomingFiles.length) {
-          log('Picker cancelled or returned no file.');
+          const incomingFiles = Array.isArray(data.results) ? data.results : [];
+          if (!incomingFiles.length) {
+            log('Picker cancelled or returned no file.');
+            closeActivePicker();
+            return;
+          }
+
+          const importedNames = [];
+          incomingFiles.forEach((entry) => {
+            const imported = {
+              name: entry && entry.name ? entry.name : 'imported-file',
+              type: mimeTypeToExt(entry && entry.mimeType),
+              author: pendingImportSelection && pendingImportSelection.source ? pendingImportSelection.source.name : 'External App',
+              fileUrl: (entry && (entry.sharingUrl || entry.downloadUrl)) || 'n/a',
+              fileContent: decodeBase64Payload(entry && entry.payload)
+            };
+            const stored = upsertManagedFile(imported, imported.author);
+            importedNames.push(stored.name);
+          });
+          log(`CryptPad imported ${importedNames.length} file(s) from ${pendingImportSelection ? pendingImportSelection.source.name : 'source app'}: ${importedNames.join(', ')}`);
           closeActivePicker();
           return;
         }
-
-        const importedNames = [];
-        incomingFiles.forEach((entry) => {
-          const imported = {
-            name: entry && entry.name ? entry.name : 'imported-file',
-            type: mimeTypeToExt(entry && entry.mimeType),
-            author: pendingImportSelection && pendingImportSelection.source ? pendingImportSelection.source.name : 'External App',
-            fileUrl: (entry && (entry.sharingUrl || entry.downloadUrl)) || 'n/a',
-            fileContent: decodeBase64Payload(entry && entry.payload)
-          };
-          const stored = upsertManagedFile(imported, imported.author);
-          importedNames.push(stored.name);
-        });
-        log(`CryptPad imported ${importedNames.length} file(s) from ${pendingImportSelection ? pendingImportSelection.source.name : 'source app'}: ${importedNames.join(', ')}`);
-        closeActivePicker();
-        return;
       }
 
-      if (data.status === 'error') {
-        if (!selectPopupWindow || source !== selectPopupWindow) {
+      if (data.status === 'cancel' && pendingImportSelection) {
+        if (isActivePickerSource(source)) {
+          const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
+          if (expectedPickerId && data.id && expectedPickerId !== data.id) {
+            log(`Ignored picker cancel with mismatched id ${data.id}.`);
+            return;
+          }
+          closeActivePicker();
           return;
         }
-        log('Received PICK callback payload:');
-        log(JSON.stringify(data, null, 2));
         const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
-        if (expectedPickerId && data.id && expectedPickerId !== data.id) {
-          log(`Ignored picker error with mismatched id ${data.id}.`);
+        const idMatches = !expectedPickerId || !data.id || expectedPickerId === data.id;
+        if (selectPickerFrame && idMatches) {
+          closeActivePicker();
           return;
         }
-        log(`Picker error: ${data.message || 'unknown error'}`);
-        closeActivePicker();
-        return;
+      }
+
+      if (data.status === 'error' && pendingImportSelection) {
+        if (isActivePickerSource(source)) {
+          log('Received PICK callback payload:');
+          log(JSON.stringify(data, null, 2));
+          const expectedPickerId = pendingImportSelection && pendingImportSelection.picker && pendingImportSelection.picker.id;
+          if (expectedPickerId && data.id && expectedPickerId !== data.id) {
+            log(`Ignored picker error with mismatched id ${data.id}.`);
+            return;
+          }
+          log(`Picker error: ${data.message || 'unknown error'}`);
+          closeActivePicker();
+          return;
+        }
       }
 
       if (data.status === 'ready' || data.type === 'ready') {
@@ -690,14 +740,44 @@
       }
 
       if ((data.status === 'done' || data.type === 'done') && pendingMode === 'share' && activeTargetApp) {
-        if (popup && source && source !== popup) {
-          log('Received done from another window, applying id validation.');
+        if (!isActiveShareSource(source)) {
+          log('Ignored done from a different share source.');
+          return;
         }
         if (activeTargetApp && activeTargetApp.id && data.id && activeTargetApp.id !== data.id) {
           log(`Ignored done with mismatched id ${data.id}.`);
           return;
         }
         log(`Share completed by ${activeTargetApp ? activeTargetApp.name : 'target app'}.`);
+        sharePopup.handleStatus(data);
+        closeActiveShare();
+        return;
+      }
+
+      if ((data.status === 'error' || data.type === 'error') && pendingMode === 'share' && activeTargetApp) {
+        if (!isActiveShareSource(source)) {
+          log('Ignored error from a different share source.');
+          return;
+        }
+        if (activeTargetApp && activeTargetApp.id && data.id && activeTargetApp.id !== data.id) {
+          log(`Ignored error with mismatched id ${data.id}.`);
+          return;
+        }
+        sharePopup.handleStatus(data);
+        closeActiveShare();
+        return;
+      }
+
+      if ((data.status === 'cancel' || data.type === 'cancel') && pendingMode === 'share' && activeTargetApp) {
+        if (!isActiveShareSource(source)) {
+          log('Ignored cancel from a different share source.');
+          return;
+        }
+        if (activeTargetApp && activeTargetApp.id && data.id && activeTargetApp.id !== data.id) {
+          log(`Ignored cancel with mismatched id ${data.id}.`);
+          return;
+        }
+        sharePopup.handleStatus(data);
         closeActiveShare();
         return;
       }

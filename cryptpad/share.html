@@ -83,6 +83,21 @@
       font-family: "IBM Plex Mono", "Cascadia Code", monospace;
       font-size: 0.85rem;
     }
+
+    .toolbar {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .cancel-btn {
+      border: 1px solid #c7d5d2;
+      border-radius: 8px;
+      background: #fff;
+      color: #2d4e49;
+      font: inherit;
+      padding: 0.35rem 0.6rem;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -102,6 +117,10 @@
       <tbody id="fileRows"></tbody>
     </table>
 
+    <div class="toolbar">
+      <button id="cancelShare" type="button" class="cancel-btn">Cancel</button>
+    </div>
+
     <pre id="log"></pre>
   </main>
 
@@ -109,6 +128,7 @@
   <script>
     const fileRows = document.getElementById('fileRows');
     const logEl = document.getElementById('log');
+    const cancelShare = document.getElementById('cancelShare');
 
     const files = [
       {
@@ -226,6 +246,16 @@
 
     function closeAfterDoneSent() {
       if (window.parent && window.parent !== window) {
+        try {
+          const frame = window.frameElement;
+          if (frame && frame.parentNode) {
+            const host = frame.parentNode;
+            host.remove();
+            return;
+          }
+        } catch (_error) {
+          // Best effort close for iframe mode.
+        }
         return;
       }
       setTimeout(() => {
@@ -235,6 +265,14 @@
           // Best effort close for popup/tab mode.
         }
       }, 0);
+    }
+
+    function sendCancelStatus() {
+      const payload = { status: 'cancel', id: shareSession.id };
+      const targetOrigin = targetOriginFromClientUrl();
+      logPayload(`Sending status cancel (targetOrigin: ${targetOrigin}):`, payload);
+      sendStatus(payload);
+      closeAfterDoneSent();
     }
 
     function decodeBase64Payload(value) {
@@ -306,6 +344,52 @@
         return;
       }
 
+      if (data.status === 'cancel' || data.type === 'cancel') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored cancel with mismatched id ${data.id}.`);
+          return;
+        }
+        log('Share operation cancelled.');
+        closeAfterDoneSent();
+        return;
+      }
+
+      if (data.status === 'done' || data.type === 'done') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored done with mismatched id ${data.id}.`);
+          return;
+        }
+        log('Share operation completed successfully.');
+        closeAfterDoneSent();
+        return;
+      }
+
+      if (data.status === 'error' || data.type === 'error') {
+        const target = callbackWindow();
+        if (!target || source !== target) {
+          return;
+        }
+        if (shareSession.id && data.id && shareSession.id !== data.id) {
+          log(`Ignored error with mismatched id ${data.id}.`);
+          return;
+        }
+        log(`Share operation error: ${data.message || 'unknown error'}`);
+        closeAfterDoneSent();
+        return;
+      }
+
+    });
+
+    cancelShare.addEventListener('click', () => {
+      sendCancelStatus();
     });
 
     window.addEventListener('load', () => {

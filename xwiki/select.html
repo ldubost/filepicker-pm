@@ -176,11 +176,22 @@
       return targetOrigin === 'null' ? '*' : targetOrigin;
     }
 
+    function callbackWindow() {
+      if (window.opener && !window.opener.closed) {
+        return window.opener;
+      }
+      if (window.parent && window.parent !== window) {
+        return window.parent;
+      }
+      return null;
+    }
+
     function postStatus(message) {
-      if (!window.opener) {
+      const target = callbackWindow();
+      if (!target) {
         return;
       }
-      window.opener.postMessage(message, getTargetOrigin());
+      target.postMessage(message, getTargetOrigin());
     }
 
     function selectedFiles() {
@@ -236,7 +247,7 @@
 
     function sendCancel() {
       postStatus({
-        status: 'done',
+        status: 'cancel',
         id: pickerConfig.id,
         results: []
       });

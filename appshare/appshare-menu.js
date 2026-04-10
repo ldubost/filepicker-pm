@@ -64,6 +64,8 @@
 
   function renderMenu(currentApp, services, options) {
     const settings = options || {};
+    const menuLabel = String(settings.menuLabel || 'AppShare').trim() || 'AppShare';
+    const normalizedMenuLabel = menuLabel.toLowerCase() === 'appshare file' ? 'AppShare' : menuLabel;
     const currentId = getId(currentApp);
 
     if (!currentId) {
@@ -90,7 +92,8 @@
 
     const burger = global.document.createElement('button');
     burger.type = 'button';
-    burger.setAttribute('aria-label', 'Open app menu');
+    burger.setAttribute('aria-label', `Open ${normalizedMenuLabel} menu`);
+    burger.title = normalizedMenuLabel;
     burger.style.width = '40px';
     burger.style.height = '40px';
     burger.style.border = '1px solid #cfdad8';
@@ -113,6 +116,13 @@
     panel.style.boxShadow = '0 12px 26px rgba(19, 30, 29, 0.18)';
     panel.style.padding = '.45rem';
     panel.style.display = 'none';
+
+    const title = global.document.createElement('div');
+    title.textContent = normalizedMenuLabel;
+    title.style.font = "700 .8rem 'IBM Plex Sans','Segoe UI',sans-serif";
+    title.style.color = '#2b4a45';
+    title.style.padding = '.15rem .35rem .4rem';
+    panel.appendChild(title);
 
     apps.forEach((app) => {
       const appId = getId(app);

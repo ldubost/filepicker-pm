@@ -93,6 +93,33 @@
       : (options || {});
     const onLaunch = typeof config.onLaunch === 'function' ? config.onLaunch : function noop() {};
     const onLog = typeof config.onLog === 'function' ? config.onLog : function noop() {};
+    const onNotify = typeof config.onNotify === 'function'
+      ? config.onNotify
+      : function defaultNotify(message) {
+          onLog(message);
+        };
+    const onDone = typeof config.onDone === 'function'
+      ? config.onDone
+      : function defaultOnDone() {
+          const text = 'AppShare upload success';
+          global.console.log(text);
+          onNotify(text, 'success');
+        };
+    const onError = typeof config.onError === 'function'
+      ? config.onError
+      : function defaultOnError(payload) {
+          const message = payload && payload.message ? payload.message : 'unknown error';
+          const text = `AppShare upload error ${message}`;
+          global.console.error(text);
+          onNotify(text, 'error');
+        };
+    const onCancel = typeof config.onCancel === 'function'
+      ? config.onCancel
+      : function defaultOnCancel() {
+          const text = 'AppShare upload cancelled';
+          global.console.log(text);
+          onNotify(text, 'info');
+        };
     const friendsUrl = config.friendsUrl || './appshare-friends.json';
     const manifestUrl = config.currentAppUrl || './appshare.json';
     const defaultShareMode = normalizePickMode(config.shareMode) || 'open';
@@ -397,8 +424,24 @@
         });
     }
 
+    function handleStatus(message) {
+      const status = String(message && (message.status || message.type) || '').toLowerCase();
+      if (status === 'done') {
+        onDone(message || {});
+        return;
+      }
+      if (status === 'error') {
+        onError(message || {});
+        return;
+      }
+      if (status === 'cancel') {
+        onCancel(message || {});
+      }
+    }
+
     return {
-      open
+      open,
+      handleStatus
     };
   }
 
